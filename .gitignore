@@ -1,0 +1,6 @@
+node_modules
+data_raw
+shots*
+frames*
+*.mp4
+.DS_Store
