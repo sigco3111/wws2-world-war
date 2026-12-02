@@ -151,3 +151,10 @@ input[type=search]{-webkit-user-select:text;user-select:text}
 }
 @media(max-width:760px){#chron{display:none}#top .l{display:none}#top .kv:nth-of-type(n+3){display:none}#top b.ser{max-width:84px;overflow:hidden;text-overflow:ellipsis}#top .sp button{padding:0 6px;min-width:30px}#top{gap:6px}}
 .mbody .kv{display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid var(--line)}
+/* 스크롤바: 얇은 각진 놋쇠 */
+*::-webkit-scrollbar{width:6px;height:6px}
+*::-webkit-scrollbar-track{background:rgba(255,255,255,.02);border-left:1px solid var(--line)}
+*::-webkit-scrollbar-thumb{background:var(--brd);border-radius:0;border:0}
+*::-webkit-scrollbar-thumb:hover,*::-webkit-scrollbar-thumb:active{background:var(--br)}
+*::-webkit-scrollbar-corner{background:transparent}
+@supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:var(--brd) transparent}}
