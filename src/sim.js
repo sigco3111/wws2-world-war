@@ -190,7 +190,7 @@ export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'a
 
 export const EVO = { on: true, minRk0: 50, rank: [110, 70, 35, 15], ko: ['개발도상', '산업화', '신흥국', '지역 강국', '강대국'], rd: 0.2, indFloor: 0.1, nukeAt: 2, nukes: [0, 0, 1, 2, 3], deter: 0.35 }; // 약소국→강대국 진화 단계 (on:false로 끄기)
 export const TRIBUTE = { on: true, k: 0.3 }; // 속국 공물·병력 흡수: 속국 월 수입의 k를 종주국 국고로, 속국 부대 일부를 종주국 군사력(pts)으로 (on:false로 끄기)
-export const LONGSTAB = { on: true, warPen: 4, fatK: 10, occK: 2.5, occMax: 12, revoltMul: 0.25, fatCap: 1.2 }; // 장기전(20년 초과) 안정도 완화: 전쟁 피로·전시 페널티 감소, 점령 성과 보너스 (on:false로 끄기)
+export const LONGSTAB = { on: true, warPen: 2, fatK: 5, occK: 5, occMax: 30, revoltMul: 0.25, fatCap: 1.2 }; // 장기전(20년 초과) 안정도 완화: 전쟁 피로·전시 페널티 감소, 점령 성과 보너스 (on:false로 끄기)
 export const CONTAIN = { on: true, at: 0.15 }; // 패권 견제: 영향권이 at를 넘으면 세계가 경계 (on:false로 끄기)
 export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
 function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
@@ -358,7 +358,7 @@ export function pickAutoTarget(G, i) { // 공략국 미지정: 가장 유망한 
   }
   return best;
 }
-export const AUTOREACH = { on: false }; // 위임 AI 시야 확장 (on:false로 끄기)
+export const AUTOREACH = { on: true }; // 위임 AI 시야 확장 (on:false로 끄기)
 export const tgtOf = G => { const T = G.tgt; return T != null && G.cs[T] && G.cs[T].alive ? T : (G.autoT != null && G.cs[G.autoT] && G.cs[G.autoT].alive ? G.autoT : null); };
 function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
   if (G.tgt == null || !G.cs[G.tgt] || !G.cs[G.tgt].alive) { if (G.stance === 'peace') return; if (G.day % 60 === 0 || G.autoT == null || !G.cs[G.autoT].alive) G.autoT = pickAutoTarget(G, i); if (G.autoT == null) return; if (G.tgtSince == null || G.tgt != null) G.tgtSince = G.day; }
