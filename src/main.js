@@ -410,7 +410,7 @@ function act(a, v) {
     case 'prop': { const [k, o] = v.split(':'); const r = Sim.propose(g, k, p, +o); toast(r.msg, r.ok ? 'ok' : 'bad'); renderCard(); break; }
     case 'aid': { const o = +v, amt = Math.max(100, Math.round(g.cs[p].treasury * 0.05)); if (Sim.aid(g, p, o, amt)) toast(`${g.cs[o].name}에 ${fmtM(amt)}를 지원했다.`, 'ok'); else toast('국고가 부족하다.', 'bad'); renderCard(); renderTop(); break; }
     case 'sanc': { const o = +v; if (g.sanc.some(s => s[0] === p && s[1] === o)) Sim.liftSanction(g, p, o); else Sim.sanction(g, p, o); renderCard(); break; }
-    case 'peace1': case 'ceasefire': { const w = a === 'ceasefire' ? g.W.find(x => x.id === +v) : g.W.find(x => (x.A.includes(p) && x.D.includes(+v)) || (x.D.includes(p) && x.A.includes(+v))); if (!w) break; const foe = w.A.includes(p) ? w.D[0] : w.A[0]; const s = Sim.ceasefireVerdict(g, w, foe); if (s > 0.3 || w.ex > 0.4) { Sim.peace(g, w); toast('휴전이 성립했다.', 'ok'); } else toast(`${g.cs[foe].name}이(가) 휴전을 거부했다. (가능성 ${Sim.verdict(s)})`, 'bad'); renderPop(); renderCard(); renderSide(); break; }
+    case 'peace1': case 'ceasefire': { const w = a === 'ceasefire' ? g.W.find(x => x.id === +v) : g.W.find(x => (x.A.includes(p) && x.D.includes(+v)) || (x.D.includes(p) && x.A.includes(+v))); if (!w) break; const foe = w.A.includes(p) ? w.D[0] : w.A[0]; const s = Sim.ceasefireVerdict(g, w, foe); if (s > 0.3 || w.ex > 0.4) { Sim.peace(g, w); toast('휴전이 성립했다.', 'ok'); } else toast(`${Sim.iga(g.cs[foe].name)} 휴전을 거부했다. (가능성 ${Sim.verdict(s)})`, 'bad'); renderPop(); renderCard(); renderSide(); break; }
     case 'nuke': { if (confirm('핵 공격은 되돌릴 수 없고 세계의 관계를 크게 해칩니다. 실행하시겠습니까?')) { const m = Sim.nuke(g, p, +v); if (m) toast(m, 'bad'); renderCard(); } break; }
     case 'save': { const meta = { txt: `${Sim.dateStr(g, g.day)} · ${g.player != null ? DATA[g.player].ko : '관전'} · ${SCEN[g.scenario].ko}` }; if (store.set('wws2.save.' + v, g) && store.set('wws2.save.' + v + '.meta', meta)) toast('저장했습니다.', 'ok'); else toast('저장 공간이 부족합니다.', 'bad'); renderPop(); break; }
     case 'load': { const d = store.get('wws2.save.' + v, null); if (!d) { toast('저장된 데이터가 없습니다.', 'bad'); break; } closeModal(); S.G = d; ui.innerHTML = ''; afterLoad(d.player == null); toast('불러왔습니다.', 'ok'); break; }
@@ -423,7 +423,7 @@ function checkPend() {
   if (g.over) { S.screen = 'end'; endModal(); return; }
   if (!g.pend) return; const pd = g.pend;
   if (pd.k === 'event') { const ev = Sim.RANDOM_EVENTS.find(e => e.id === pd.id); modal(`<div class="ph"><span class="ser">${esc(ev.ko)}</span></div><div class="mbody"><p>${esc(ev.txt)}</p><div class="btns3 col"><button class="pri" data-a="ev" data-v="a">${esc(ev.a.ko)}</button>${ev.b ? `<button data-a="ev" data-v="b">${esc(ev.b.ko)}</button>` : ''}</div></div>`, { sticky: true }); }
-  else if (pd.k === 'peace') modal(`<div class="ph"><span class="ser">휴전 제안</span></div><div class="mbody"><p>${esc(g.cs[pd.from].name)}이(가) 휴전을 제안했다. 받아들이겠는가?</p><div class="btns3"><button class="pri" data-a="ev" data-v="a">수락</button><button data-a="ev" data-v="b">거부</button></div></div>`, { sticky: true });
+  else if (pd.k === 'peace') modal(`<div class="ph"><span class="ser">휴전 제안</span></div><div class="mbody"><p>${Sim.iga(g.cs[pd.from].name)} 휴전을 제안했다. 받아들이겠는가?</p><div class="btns3"><button class="pri" data-a="ev" data-v="a">수락</button><button data-a="ev" data-v="b">거부</button></div></div>`, { sticky: true });
 }
 const _act = act; act = function (a, v) { if (a === 'ev') { Sim.resolveEvent(G(), v); closeModal(); renderPlay(); } else _act(a, v); };
 
