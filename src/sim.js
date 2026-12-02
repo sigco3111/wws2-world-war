@@ -181,7 +181,10 @@ export function ceasefireVerdict(G, w, me) {
 
 // ---------- 명령 ----------
 export function order(G, u, k, tid) {
-  if (k === 'move') { u.ord = { k: 'move', tid }; u.at = null; return null; }
+  if (k === 'move') {
+    const ow = G.terr[tid]; if (ow !== u.o && !isAllied(G, u.o, ow)) return atWar(G, u.o, ow) ? `${gwa(G.cs[ow].name)} 교전 중이다. 공격 명령으로 진입해야 한다.` : `${iga(G.cs[ow].name)} 통행을 허락하지 않는다. 선전포고하거나 동맹을 맺어야 들어갈 수 있다.`;
+    u.ord = { k: 'move', tid }; u.at = null; return null;
+  }
   const o = G.terr[tid]; if (o === u.o) { u.ord = { k: 'move', tid }; return null; }
   if (!atWar(G, u.o, o)) return `${gwa(G.cs[o].name)} 교전 중이 아니다. 먼저 선전포고가 필요하다.`;
   if (!canReach(G, u, tid)) return TYPES[u.t].ground ? '지상군은 맞닿은 영토나 바다 건너 인접 영토만 공격할 수 있다.' : '사거리 밖이다.';
