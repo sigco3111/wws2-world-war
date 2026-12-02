@@ -281,7 +281,9 @@ function afterLoad(spectate) {
   setInsets(); const p = S.G.player; if (p != null) viewTerr(p, 0.01); else viewWorld(0.01); render();
   toast(S.spectate ? '관전 모드: 세계가 스스로 흘러갑니다. 지도를 눌러 개입할 수 있습니다.' : `${DATA[p].ko}의 지휘를 시작합니다.`, 'ok');
 }
-function takeover(o) { const g = G(); g.player = o; g.cs[o].aggr = 0; g.deleg = false; S.spectate = false; S.speed = 2; S.card = null; render(); toast(`${DATA[o].ko}에 개입했습니다.`, 'ok'); }
+function takeover(o) { const g = G(), prevP = g.player, was = prevP != null; if (was && prevP === o) return; g.player = o; g.cs[o].aggr = 0; if (!was) g.deleg = false; S.spectate = false; if (!was) S.speed = 2; S.card = null;
+  g.switched = (g.switched || 0) + 1; g.rank0 = Sim.rankOf(g, o); g.area0 = Sim.areaShare(g, o); // 전환: 목표 기준을 새 나라의 현재 상태로 다시 잡는다
+  render(); toast(`${DATA[o].ko}${was ? '(으)로 전환' : '에 개입'}했습니다. ${was ? DATA[prevP].ko + '은(는) AI가 맡습니다. ' : ''}현재 ${g.rank0}위 · ${Sim.goalText(g)}`, 'ok'); }
 function toSelect() { S.screen = 'select'; S.G = null; S.unit = null; S.card = null; closeModal(); setInsets(); viewTerr(S.sel, 0.01); ui.innerHTML = ''; render(); }
 const ACH = [
   { id: 'win', ko: '첫 승리', desc: '어떤 나라로든 승리한다.' }, { id: 'hegemony', ko: '패권', desc: '목표 영토(일반 25%, 도전 50%)를 달성한다.' }, { id: 'conquest', ko: '세계 정복', desc: '도전 모드를 클리어한다.' },
@@ -293,7 +295,7 @@ function finishRun() {
   const g = G(), o = g.over, p = g.player; if (p == null || g.logged) return; g.logged = 1; const win = ['hegemony', 'conquest', 'rank', 'econ'].includes(o.kind);
   const runs = store.get('wws2.runs', []); runs.unshift({ c: DATA[p].ko, sc: SCEN[g.scenario].ko, kind: KIND_KO[o.kind], score: o.score, date: new Date().toLocaleDateString('ko-KR') }); store.set('wws2.runs', runs.slice(0, 40));
   const ach = store.get('wws2.ach', {}), got = []; const give = id => { if (!ach[id]) { ach[id] = Date.now(); got.push(ACH.find(a => a.id === id).ko); } };
-  if (win) { give('win'); const cl = store.get('wws2.cleared', {}); cl[DATA[p].i2] = 1; store.set('wws2.cleared', cl); if (o.kind === 'hegemony') give('hegemony'); if (o.kind === 'conquest' || g.challenge) give('conquest'); if (DATA[p].gdp < 1e5) give('small'); if (['cold', 'ww2', 'ww1'].includes(g.scenario)) give(g.scenario); }
+  if (win && !g.switched) { give('win'); const cl = store.get('wws2.cleared', {}); cl[DATA[p].i2] = 1; store.set('wws2.cleared', cl); if (o.kind === 'hegemony') give('hegemony'); if (o.kind === 'conquest' || g.challenge) give('conquest'); if (DATA[p].gdp < 1e5) give('small'); if (['cold', 'ww2', 'ww1'].includes(g.scenario)) give(g.scenario); }
   if (o.kind === 'time' && g.cs[p].alive) give('survivor'); if (o.kind === 'nuclear') give('nuclear'); if ((g.cs[p].capt || 0) >= 10) give('warlord');
   store.set('wws2.ach', ach); g._got = got;
 }
@@ -435,8 +437,10 @@ function renderCard() {
   let btns = '';
   if (p == null) btns = `<button class="pri" data-a="takeover" data-v="${o}">이 나라로 개입</button>`;
   else if (o !== p) {
+    var swBtn = `<button data-a="takeover" data-v="${o}" title="이 나라를 직접 지휘합니다. 지금 나라는 AI가 맡습니다. 도전 모드 클리어 기록은 인정되지 않습니다.">이 나라로 전환</button>`;
     const v = k => Sim.verdict(Sim.acceptScore(g, k, p, o)); const cd = Sim.canDeclare(g, p, o);
     btns = `${st === 'hostile' ? `<button data-a="peace1" data-v="${o}">휴전 제안</button>` : `<button class="danger" data-a="declare" data-v="${o}" ${cd ? 'disabled title="' + cd + '"' : ''}>선전포고</button>`}${st !== 'hostile' && st !== 'ally' ? `<button data-a="prop" data-v="alliance:${o}">동맹 (${v('alliance')})</button>` : ''}${st !== 'hostile' ? `<button data-a="prop" data-v="nap:${o}">불가침 (${v('nap')})</button><button data-a="prop" data-v="trade:${o}">무역 (${v('trade')})</button><button data-a="relmenu" data-v="${o}">관계 개선</button><button data-a="covmenu" data-v="${o}">첩보 공작</button><button data-a="protect" data-v="${o}" ${Sim.protectInfo(g, p, o).why ? 'disabled title="' + Sim.protectInfo(g, p, o).why + '"' : ''}>${g.vas && g.vas[o] === p ? '내 보호령' : '보호령 편입'}</button>` : ''}${g.tgt === o ? `<button data-a="tgtpause">적기 알림 정지: ${S.tgtPause === false ? '끔' : '켬'}</button>` : ''}<button data-a="settgt" data-v="${o}" class="${g.tgt === o ? 'on' : ''}">${g.tgt === o ? '공략국 해제' : '공략국 지정'}</button><button data-a="sanc" data-v="${o}">${g.sanc.some(s => s[0] === p && s[1] === o) ? '제재 해제' : '제재'}</button>${st === 'hostile' && g.cs[p].nuc > 0 ? `<button class="danger" data-a="nuke" data-v="${t}">핵 공격 (${g.cs[p].nuc})</button>` : ''}`;
+    btns += swBtn;
   }
   el.innerHTML = `<div class="h">${flag(o, 'lg')}<div><b class="ser">${esc(c.name)}</b><div class="${st === 'hostile' ? 'dn' : st === 'ally' ? 'up' : 'dim'}">${stTxt}${c.bloc ? ' · ' + (BLOC_KO[c.bloc] || '') : ''}</div></div></div>${t !== o ? `<div class="dim sm">선택한 영토: ${esc(DATA[t].ko)} (${esc(c.name)} 점령 중)</div>` : ''}<div class="kv"><span class="dim">인구</span><b>${fmtPop(c.pop)}</b></div><div class="kv"><span class="dim">GDP</span><b>${fmtM(c.gdp)}</b></div><div class="kv"><span class="dim">전력</span><b>${Sim.power(g, o).toFixed(1)}</b></div><div class="kv"><span class="dim">성향</span><b>${Sim.persOf(g, o).ko}</b></div><div class="kv"><span class="dim">영토</span><b>${(Sim.areaShare(g, o) * 100).toFixed(1)}%</b></div>${p != null && o !== p ? `<div class="kv"><span class="dim">관계</span><b>${Math.round(Sim.rel(g, p, o))}</b></div>` : ''}<div class="btns3">${btns}<button data-a="desel">닫기</button></div>`;
 }
