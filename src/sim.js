@@ -346,13 +346,13 @@ function monthly(G) {
     cs.stab += (socT - cs.stab) * 0.08; cs.stab = Math.max(0, Math.min(100, cs.stab));
     cs.fat = Math.max(0, cs.fat + (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.02 : -0.03));
     if (cs.stab < 8 && rnd(G) < 0.1) { cs.gdp *= 0.97; note(G, `${cs.name}에서 대규모 소요가 발생했다.`, 'event'); cs.stab += 14; }
-    if (!isP || G.deleg === 'full') aiEconomy(G, i);
+    if (!isP || G.deleg === 'full' || G.deleg === 'auto') aiEconomy(G, i);
   }
   // 외교·전쟁 AI
   const capW = sc.warCap + (G.diff >= 2 ? 3 : 0);
   const am = [0.6, 1, 1.4, 1.9][G.diff] || 1;
   for (let i = 0; i < N; i++) {
-    const cs = G.cs[i]; if (!cs.alive || i === G.player) continue;
+    const autoP = i === G.player && G.deleg === 'auto'; const cs = G.cs[i]; if (!cs.alive || (i === G.player && !autoP)) continue;
     // 평화 제안
     for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
     // 동맹/조약
@@ -361,7 +361,7 @@ function monthly(G) {
     // 선전포고
     if (G.W.length < capW && !warsOf(G, i).length && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1)) {
       const my = power(G, i); const cand = [];
-      for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = my / th + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (my / th > 1.2 || (rr < -40 && my / th > 0.8)) cand.push([o, sc3]); }
+      for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = my / th + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (my / th > 1.8 && cs.stab > 55 && cs.treasury > cs.R0 * 4) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
       if (cand.length) { cand.sort((a, b) => b[1] - a[1]); declareWar(G, i, cand[0][0]); }
     }
     // 핵 (절박한 핵보유국만)
@@ -377,6 +377,11 @@ function aiEconomy(G, i) {
   const base = cs.bud.mil; const dflt = Math.max(0.02, Math.min(0.7, DATA[i].mil / Math.max(1, DATA[i].gdp * cs.tax)));
   const want = war ? Math.min(0.45, dflt * 1.8 + 0.05) : dflt;
   cs.bud.mil = round2(base + (want - base) * 0.2); cs.bud.rd = war ? 0.05 : 0.06; cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd);
+  if (i === G.player && G.deleg === 'auto') { // 강한 위임: 세율·안정 관리
+    if (cs.stab < 50) { cs.tax = Math.max(0.15, round2(cs.tax - 0.01)); cs.bud.mil = Math.min(cs.bud.mil, 0.3); cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd); }
+    else if (cs.stab > 78 && cs.treasury < cs.R0 * 3) cs.tax = Math.min(0.3, round2(cs.tax + 0.01));
+    if (cs.treasury < 0) cs.tax = Math.min(0.32, round2(cs.tax + 0.01));
+  }
   // 국고 사용: 전시에 국고로 병력 보강
   if (cs.treasury > cs.R0 * 8 && war) { const sz = cs.treasury * 0.2 / (120 * TYPES.inf.cost); const mine = G.U.filter(u => u.o === i && u.ord == null); if (mine.length) { const u = mine[0]; u.sz += sz * 0.5; cs.pts += sz * 0.5; cs.treasury *= 0.8; } }
 }
