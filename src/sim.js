@@ -142,6 +142,30 @@ export function propose(G, kind, a, b) {
   return { ok: true, msg: `${iga(B.name)} 수락했다.` };
 }
 export function aid(G, a, b, amt) { const A = G.cs[a]; if (A.treasury < amt) return false; A.treasury -= amt; G.cs[b].treasury += amt * 0.8; addRel(G, a, b, Math.min(12, 2 + amt / Math.max(500, G.cs[b].R0) * 8)); return true; }
+
+// ---------- 관계 개선 ----------
+export const IMPROVE = {
+  envoy: { ko: '특사 파견', cost: 0.15, cd: 45, rel: 3, desc: '외교 특사를 보내 대화 창구를 엽니다.' },
+  gift: { ko: '선물·원조', cost: 0.3, cd: 30, rel: 4, desc: '국고를 나눠 줍니다. 상대 국고가 늘고 호감이 오릅니다.' },
+  culture: { ko: '문화·인적 교류', cost: 0.25, cd: 90, rel: 4, desc: '유학·관광·문화 행사를 엽니다. 천천히 호감이 쌓입니다.' },
+  summit: { ko: '정상회담', cost: 0.8, cd: 180, rel: 10, desc: '두 나라 정상이 직접 만납니다. 관계가 -50 이하면 응하지 않습니다.' },
+  drill: { ko: '공동 군사훈련', cost: 1.2, cd: 365, rel: 8, desc: '동맹·불가침 상대나 관계 20 이상인 나라와 합니다. 양쪽 부대 경험이 오릅니다.' },
+};
+const cdKey = (k, a, b) => k + ':' + a + ',' + b;
+export function improveInfo(G, a, b, kind) {
+  const I = IMPROVE[kind], A = G.cs[a], B = G.cs[b]; const cost = Math.round(A.R0 * I.cost); const left = Math.max(0, ((G.cd || {})[cdKey(kind, a, b)] || 0) - G.day); let why = null;
+  if (a === b || !B.alive || !A.alive) why = '대상이 아니다'; else if (atWar(G, a, b)) why = '교전 중에는 할 수 없다'; else if (left > 0) why = `쿨다운 ${left}일`; else if (A.treasury < cost) why = '국고가 부족하다';
+  else if (kind === 'summit' && rel(G, a, b) <= -50) why = '관계가 너무 나빠 응하지 않는다'; else if (kind === 'drill' && !(isAllied(G, a, b) || napActive(G, a, b) || rel(G, a, b) >= 20)) why = '동맹·불가침이거나 관계 20 이상이어야 한다';
+  return { cost, left, why };
+}
+export function improve(G, a, b, kind) {
+  const I = IMPROVE[kind], inf = improveInfo(G, a, b, kind); if (inf.why) return { ok: false, msg: inf.why };
+  const A = G.cs[a], B = G.cs[b]; A.treasury -= inf.cost; G.cd = G.cd || {}; G.cd[cdKey(kind, a, b)] = G.day + I.cd;
+  let d = I.rel; if (kind === 'gift') B.treasury += inf.cost * 0.5; if (kind === 'summit') d += rel(G, a, b) > 20 ? 2 : 0;
+  if (kind === 'drill') for (const u of G.U) if (u.o === a || u.o === b) u.xp = (u.xp || 0) + 1;
+  addRel(G, a, b, d); if (kind === 'summit' || kind === 'drill') note(G, `${gwa(A.name)} ${iga(B.name)} ${I.ko}을 열었다.`, 'dipl');
+  return { ok: true, msg: `${B.name}과의 관계가 좋아졌다. (+${d})`, d };
+}
 export function sanction(G, a, b) { if (!G.sanc.some(s => s[0] === a && s[1] === b)) G.sanc.push([a, b]); addRel(G, a, b, -12); note(G, `${iga(G.cs[a].name)} ${G.cs[b].name}에 제재를 시작했다.`, 'dipl'); }
 export function liftSanction(G, a, b) { G.sanc = G.sanc.filter(s => !(s[0] === a && s[1] === b)); }
 export function napActive(G, a, b) { return G.cs[a].nap.some(n => n.id === b && n.until > G.day); }
@@ -329,6 +353,7 @@ function aiMilitary(G) {
 
 // ---------- 월간 ----------
 function monthly(G) {
+  for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.97 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
   const sc = SCEN[G.scenario];
   const warCount = G.W.length;
   for (let i = 0; i < N; i++) {
@@ -363,6 +388,7 @@ function monthly(G) {
     for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (!(autoP && G.stance === 'total') && dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
     // 동맹/조약
     if (rnd(G) < (autoP && G.stance === 'peace' ? 0.09 : 0.03)) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
+    if (autoP && rnd(G) < 0.05 * ({ peace: 3, bal: 1, war: 0.3, total: 0 }[G.stance || 'bal'])) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && x !== i && !atWar(G, i, x) && rel(G, i, x) < 40); if (cand.length) { const x = cand.sort((p, q) => rel(G, i, p) - rel(G, i, q))[0]; for (const k of ['summit', 'culture', 'envoy']) { if (cs.treasury > cs.R0 * 4 && improve(G, i, x, k).ok) break; } } }
     if (rnd(G) < 0.04) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.trade.includes(x) && x !== G.player && rel(G, i, x) > 5 && !atWar(G, i, x)); if (cand.length) propose(G, 'trade', i, cand[(rnd(G) * cand.length) | 0]); }
     // 선전포고
     if (G.W.length < capW && !warsOf(G, i).length && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1)) {
