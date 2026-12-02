@@ -187,6 +187,7 @@ export function protect(G, a, b) {
 }
 export const PERS = { agg: { ko: '침략형', war: 1.6, dip: 0.7 }, def: { ko: '방어형', war: 0.4, dip: 1.3 }, mer: { ko: '상인형', war: 0.7, dip: 2 } }; // 나라 성향: 선전포고 배율, 외교 활발도
 export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'agg' : a < 0.28 ? 'def' : 'mer'; return PERS[k]; };
+export const CONTAIN = { on: true, at: 0.15 }; // 패권 견제: 영향권이 at를 넘으면 세계가 경계 (on:false로 끄기)
 export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
 function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
   if (!DYN.revolt) return; const sc = SCEN[G.scenario];
@@ -396,7 +397,7 @@ function fronts(G) {
     const dSide = sideOf(w, def), aSide = dSide === 'A' ? 'D' : 'A';
     let A = 0, D = 0, aAir = 0, dAir = 0; const atk = [], dfn = [];
     for (const u of G.U) {
-      const T = TYPES[u.t], sd = sideOf(w, u.o); if (!sd) continue; const eff = u.sz * u.hp / 100 * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.08) * (G.player != null && u.o !== G.player ? DIFF_MUL[G.diff] || 1 : 1);
+      const T = TYPES[u.t], sd = sideOf(w, u.o); if (!sd) continue; const eff = u.sz * u.hp / 100 * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.08 + (G.cs[u.o].ind || 0)) * (G.player != null && u.o !== G.player ? DIFF_MUL[G.diff] || 1 : 1);
       if (sd === aSide) { if (u.ord && u.ord.k === 'attack' && u.ord.tid === tid && (u.arrived || !T.ground)) { const p = eff * T.att * (u.t === 'sf' ? 1 : 1); A += p; atk.push(u); if (u.t === 'air') aAir += eff; } }
       else { const d = Math.hypot(u.x - ta.ax, u.y - ta.ay); if (d < 30) { const p = eff * T.def; D += p; dfn.push(u); if (u.t === 'air') dAir += eff; } else if (!u.ord && TYPES[u.t].ground && d < 260 && G.terr[u.h] === def) { const p = eff * T.def * 0.25 * (1 / (1 + d / 90)); D += p; dfn.push(u); } else if (T.range && d < T.range && !T.sea) { D += eff * T.att * 0.3; if (u.t === 'air') dAir += eff * 0.4; } }
     }
@@ -477,11 +478,12 @@ function aiMilitary(G) {
 function monthly(G) {
   secession(G); vassalCheck(G); if (G.player != null && G.deleg === 'auto' && G.stance !== 'peace' && (G.stance === 'total' || G.stance === 'war' || G.stance === 'bal')) autoProtect(G, G.player);
   for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.98 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
+  if (CONTAIN.on) { let top = -1, ts = 0; for (let i = 0; i < N; i++) if (G.cs[i].alive) { const f = influence(G, i); if (f > ts) { ts = f; top = i; } } if (top >= 0 && ts > CONTAIN.at) { const sev = Math.min(3, (ts - CONTAIN.at) / 0.1 + 1); for (let i = 0; i < N; i++) { if (i === top || !G.cs[i].alive || isAllied(G, i, top) || (G.vas && G.vas[i] === top)) continue; addRel(G, i, top, -1.5 * sev); } if (G.day % 90 === 0 && !G.contNote) { G.contNote = 1; note(G, `${G.cs[top].name}의 영향권이 ${Math.round(ts * 100)}%에 이르자 세계가 견제에 나섰다.`, 'dipl'); } if (ts <= CONTAIN.at + 0.02) G.contNote = 0; } }
   const sc = SCEN[G.scenario];
   const warCount = G.W.length;
   for (let i = 0; i < N; i++) {
     const cs = G.cs[i]; if (!cs.alive) continue; const isP = i === G.player;
-    const eco = 1 + cs.tech[3] * 0.012; const econ = econStep(G, i, cs, isP);
+    const eco = 1 + cs.tech[3] * 0.012; const econ = econStep(G, i, cs, isP); cs.ind = Math.min(0.8, (cs.ind || 0) + Math.max(0, cs.inv - 0.1) * 0.01); // 군수산업: 평균(10%) 초과 투자분이 전투 효율로 쌓임
     const growth = (0.0016 + (cs.stab - 50) / 50 * 0.0008) * eco * econ.mul + econ.add - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.0012 : 0);
     cs.gdp *= 1 + growth; cs.pop *= 1 + 0.0006; let trade = 0; for (const t of cs.trade) if (G.cs[t].alive) trade += 0.0005; cs.gdp *= 1 + trade;
     { let sh = 0; for (const s of G.sanc) if (s[1] === i && G.cs[s[0]].alive) sh += G.cs[s[0]].gdp; if (sh > 0) cs.gdp *= 1 - Math.min(0.005, 0.004 * Math.sqrt(sh / Math.max(1, cs.gdp))); } // 제재 연합: 제재국 GDP 합이 클수록 효과 (단독 약소국은 거의 무력)
