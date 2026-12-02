@@ -272,6 +272,7 @@ function autoProtect(G, p) { // 강한 위임: 약한 이웃과 관계를 쌓아
 export function canDeclare(G, a, b) {
   if (a === b) return '자기 자신'; if (G.vas && (G.vas[b] === a || G.vas[a] === b)) return '속국 관계'; if (!G.cs[b].alive || !G.cs[a].alive) return '존재하지 않음';
   if (atWar(G, a, b)) return '이미 교전 중'; if (isAllied(G, a, b)) return '동맹국'; if (inTruce(G, a, b)) return '휴전 중';
+  if (NOVICE.on && G.diff === 0 && b === G.player && a !== G.player && G.day < 365 * NOVICE.grace) return '입문 유예'; // 입문 난이도: 초기 유예기간 동안 AI는 플레이어에게 선전포고하지 않음
   return null;
 }
 export const neutral = (G, a, x) => napActive(G, a, x) || rel(G, a, x) >= 20;
@@ -358,6 +359,9 @@ export function pickAutoTarget(G, i) { // 공략국 미지정: 가장 유망한 
   }
   return best;
 }
+export const NOVICE = { on: true, grace: 20 }; // 입문 보호: 유예 년수 (on:false로 끄기)
+export const WEAKFIRST = { on: true, untilStage: 3 }; // 약소국 육성 우선 (on:false로 끄기)
+export const AUTOECON = { on: true, max: 0.4 }; // 강한 위임의 자동 투자·금리 (on:false로 끄기)
 export const AUTOREACH = { on: true }; // 위임 AI 시야 확장 (on:false로 끄기)
 export const tgtOf = G => { const T = G.tgt; return T != null && G.cs[T] && G.cs[T].alive ? T : (G.autoT != null && G.cs[G.autoT] && G.cs[G.autoT].alive ? G.autoT : null); };
 function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
@@ -499,6 +503,12 @@ function monthly(G) {
   for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.98 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
   if (CONTAIN.on) { let top = -1, ts = 0; for (let i = 0; i < N; i++) if (G.cs[i].alive) { const f = influence(G, i); if (f > ts) { ts = f; top = i; } } if (top >= 0 && ts > CONTAIN.at) { const sev = Math.min(3, (ts - CONTAIN.at) / 0.1 + 1); for (let i = 0; i < N; i++) { if (i === top || !G.cs[i].alive || isAllied(G, i, top) || (G.vas && G.vas[i] === top)) continue; addRel(G, i, top, -1.5 * sev); } if (G.day % 90 === 0 && !G.contNote) { G.contNote = 1; note(G, `${G.cs[top].name}의 영향권이 ${Math.round(ts * 100)}%에 이르자 세계가 견제에 나섰다.`, 'dipl'); } if (ts <= CONTAIN.at + 0.02) G.contNote = 0; } }
   if (TRIBUTE.on && G.vas) for (const v in G.vas) { const o = G.vas[v], V = G.cs[v], O = G.cs[o]; if (!V || !O || !V.alive || !O.alive) continue; O.treasury += V.R0 * TRIBUTE.k; O.pts += V.pts * 0.02 * TRIBUTE.k; }
+  if (WEAKFIRST.on && G.player != null && G.deleg === 'auto' && !G.wfOff) { // 약소국 육성 단계: 위임 AI가 경제·방어에 집중하다 진화 단계가 오르면 원래 성향으로 복귀
+    const c = G.cs[G.player]; const weak = c.rk0 != null && c.rk0 > EVO.minRk0 && (c.stage || 0) < WEAKFIRST.untilStage;
+    if (G.wfOn && G.stance !== 'peace') { G.wfOff = 1; G.wfOn = 0; } // 사용자가 직접 바꿨다
+    else if (weak && !G.wfOn && G.stance !== 'peace') { G.wfOn = 1; G.wfSt = G.stance; G.stance = 'peace'; note(G, `${c.name}은(는) 아직 약소국이라 위임 AI가 성장에 집중합니다. (${EVO.ko[WEAKFIRST.untilStage]} 단계가 되면 '${STANCE[G.wfSt].ko}' 성향으로 돌아갑니다)`, 'event'); }
+    else if (!weak && G.wfOn) { G.wfOn = 0; G.stance = G.wfSt; note(G, `${c.name}이(가) 성장해 위임 성향이 '${STANCE[G.stance].ko}'(으)로 돌아왔습니다.`, 'event'); }
+  }
   const sc = SCEN[G.scenario];
   const warCount = G.W.length;
   for (let i = 0; i < N; i++) {
@@ -561,6 +571,7 @@ function aiEconomy(G, i) {
     if (cs.treasury > cs.R0 * 10 && !G.pend) { const sz = cs.treasury * 0.15 / (120 * TYPES.inf.cost); if (sz > 0.05) recruit(G, i, 'inf', Math.min(sz, 3)); }
   }
   if (i === G.player && G.deleg === 'auto') { // 강한 위임: 세율·안정 관리
+    if (AUTOECON.on && ECON.on) { const rel = Math.max(1, (G.gpcRef || 1) / Math.max(1e-9, gpcOf(cs))); let inv = Math.min(AUTOECON.max, 0.1 + 0.09 * Math.log2(rel)); if (cs.stab < 45) inv = Math.min(inv, 0.1); if (cs.debt > cs.gdp * 0.5) inv = Math.min(inv, 0.1); cs.inv = round2(cs.inv + (inv - cs.inv) * 0.3); cs.rate = cs.infl > 0.12 ? Math.min(0.1, round2(cs.rate + 0.005)) : cs.infl < 0.07 ? Math.max(0.03, round2(cs.rate - 0.005)) : cs.rate; } // 강한 위임: 가난할수록 투자↑, 인플레 보고 금리 조절
     if (cs.stab < 50) { cs.tax = Math.max(0.15, round2(cs.tax - 0.01)); cs.bud.mil = Math.min(cs.bud.mil, 0.3); cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd); }
     else if (cs.stab > 78 && cs.treasury < cs.R0 * 3) cs.tax = Math.min(0.3, round2(cs.tax + 0.01));
     if (cs.treasury < 0) cs.tax = Math.min(0.32, round2(cs.tax + 0.01));
