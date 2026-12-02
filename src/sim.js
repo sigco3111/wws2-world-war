@@ -1,0 +1,424 @@
+// WWS2 시뮬레이션 코어 (DOM 없음, JSON 직렬화 가능)
+import DATA from './data/countries.json';
+import LINKS from './data/links.json';
+import { SCEN, BLOC_KO } from './scenarios.js';
+
+export const N = DATA.length;
+const bt = w => { const c = w.charCodeAt(w.length - 1); return c >= 0xAC00 && c <= 0xD7A3 ? (c - 0xAC00) % 28 !== 0 : false; };
+export const iga = w => w + (bt(w) ? '이' : '가'), eul = w => w + (bt(w) ? '을' : '를'), gwa = w => w + (bt(w) ? '과' : '와'), eun = w => w + (bt(w) ? '은' : '는');
+export const TYPES = {
+  inf: { ko: '보병', suf: '보병사단', att: 1.0, def: 1.25, spd: 3.2, cost: 3, ground: 1 },
+  armor: { ko: '기갑', suf: '기갑여단', att: 1.7, def: 1.0, spd: 4.2, cost: 5, ground: 1 },
+  art: { ko: '포병', suf: '포병여단', att: 1.4, def: 0.8, spd: 2.6, cost: 4, ground: 1 },
+  air: { ko: '공군', suf: '항공단', att: 1.5, def: 1.1, spd: 14, cost: 7, range: 520 },
+  naval: { ko: '해군', suf: '함대', att: 1.3, def: 1.0, spd: 5.5, cost: 7, range: 700, sea: 1 },
+  missile: { ko: '미사일', suf: '미사일여단', att: 2.2, def: 0.2, spd: 8, cost: 8, range: 300 },
+  sf: { ko: '특수전', suf: '특수전여단', att: 0.7, def: 0.7, spd: 4.5, cost: 6, ground: 1 },
+};
+export const TECH = [['land', '육군'], ['sea', '해군'], ['air', '공군'], ['eco', '경제']];
+const LANDLOCKED = new Set('AF AD AM AT AZ BY BT BO BW BF BI CF TD CZ SZ ET HU XK LA LS LI LU MW ML MD MN NP MK NE PY RW SM RS SK SS CH TJ TM UG UZ VA ZM ZW KZ KG'.split(' '));
+export const BY_I2 = {}; DATA.forEach((c, i) => { if (!(c.i2 in BY_I2)) BY_I2[c.i2] = i; });
+export const NB = LINKS.nb, SEA = LINKS.sea;
+const NOPLAY = new Set(['Antarctica', 'Fr. S. Antarctic Lands', 'Siachen Glacier']);
+export const playable = i => !NOPLAY.has(DATA[i].n) && DATA[i].km2 > 0;
+const TOTAL_KM2 = DATA.reduce((s, c, i) => s + (playable(i) ? c.km2 : 0), 0);
+const PTS_PER_M = 1 / 480; // 연간 국방비(M$) -> 전력 지수
+
+// ---------- 난수 (저장 가능) ----------
+export function rnd(G) { let t = (G.rs = (G.rs + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+export const strSeed = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h | 0; };
+const hash2 = (a, b) => { let h = (a * 73856093) ^ (b * 19349663); h = Math.imul(h ^ (h >>> 13), 0x5bd1e995); return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };
+
+export const dateOf = (G, day) => { const d = new Date(Date.UTC(G.start[0], G.start[1] - 1, G.start[2] + Math.floor(day))); return d; };
+export const dateStr = (G, day) => { const d = dateOf(G, day); return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, '0')}.${String(d.getUTCDate()).padStart(2, '0')}`; };
+export const unitName = u => `${DATA[u.h].ko} 제${u.n}${TYPES[u.t].suf}`;
+
+// ---------- 초기화 ----------
+export function newGame(opt) {
+  const sc = SCEN[opt.scenario || 'modern'];
+  const G = { v: 1, seed: String(opt.seed || Math.floor(Math.random() * 1e6)), rs: 0, scenario: sc.id, diff: opt.diff ?? 1, player: opt.player ?? null, day: 0, start: sc.start.slice(), endDay: Math.round(sc.years * 365), over: null, uid: 1, wid: 1, goal: opt.goal || 'hegemony', challenge: !!opt.challenge, log: [], cs: [], terr: [], U: [], W: [], F: [], rel: {}, truce: {}, sanc: [], hist: [], deleg: true, nukes: 0, ev: [], pend: null, stats: { kills: 0, lost: 0, captured: 0, wars: 0 } };
+  G.rs = strSeed(G.seed);
+  const eraM = sc.eraMult || {};
+  for (let i = 0; i < N; i++) {
+    const c = DATA[i]; const m = (sc.milMult && sc.milMult[c.i2]) || 1; const gm = sc.gdpMult || 1;
+    const gdp = c.gdp * gm * ((sc.gdpC && sc.gdpC[c.i2]) || 1); const mil = c.mil * (sc.milBase ?? 1) * m * (sc.gdpMult && gm < 1 ? 1 : 1);
+    const tax = 0.2; const R0 = gdp / 12 * tax;
+    const bm = Math.max(0.02, Math.min(0.7, mil / Math.max(1, gdp * tax)));
+    const cs = { id: i, alive: playable(i), pop: Math.round(c.pop * (sc.popMult || 1)), gdp, treasury: Math.round(R0 * 3), pts: 0, target: 0, stab: 62 + Math.round(rnd(G) * 16), tax, bud: { mil: round2(bm), rd: 0.05, soc: round2(1 - bm - 0.05) }, tech: [sc.tech || 0, sc.tech || 0, sc.tech || 0, sc.tech || 0], rp: [0, 0, 0, 0], rsel: 0, R0, aggr: 0.15 + rnd(G) * 0.6, bloc: null, al: [], nap: [], trade: [], nuc: sc.nukes ? c.nuc : 0, fat: 0, tpts: 0, ally0: [], cap: i, name: c.ko, big: 0 };
+    if (!cs.alive) cs.pop = 0;
+    G.cs.push(cs); G.terr.push(i);
+  }
+  // 진영·동맹
+  for (const [bn, list] of Object.entries(sc.blocs || {})) for (const k of list) { const i = BY_I2[k]; if (i != null) G.cs[i].bloc = bn; }
+  for (const grp of sc.alliances || []) { const ids = grp.map(k => BY_I2[k]).filter(x => x != null); for (const a of ids) for (const b of ids) if (a !== b && !G.cs[a].al.includes(b)) G.cs[a].al.push(b); }
+  for (const [k, v] of Object.entries(sc.aggr || {})) { const i = BY_I2[k]; if (i != null) G.cs[i].aggr = v; }
+  // 병력 편성
+  for (let i = 0; i < N; i++) { const cs = G.cs[i]; if (!cs.alive) continue; const mil = DATA[i].mil * (sc.milBase ?? 1) * ((sc.milMult && sc.milMult[DATA[i].i2]) || 1); cs.pts = Math.max(0.6, mil * PTS_PER_M); cs.tpts = cs.pts; cs.target = cs.pts; makeUnits(G, i); }
+  // 시나리오 초기 전쟁
+  for (const [a, d] of sc.wars || []) { const A = BY_I2[a], D = BY_I2[d]; if (A != null && D != null) declareWar(G, A, D, true); }
+  if (opt.player != null) { const p = G.cs[opt.player]; p.aggr = 0; p.R0 *= [1.3, 1, 0.92, 0.82][G.diff] || 1; }
+  G.endDay = Math.round(sc.years * 365);
+  note(G, `${sc.ko} 시나리오가 시작됐다.`, 'sys');
+  return G;
+}
+const round2 = x => Math.round(x * 100) / 100;
+
+function makeUnits(G, i) {
+  const cs = G.cs[i], c = DATA[i], sc = SCEN[G.scenario]; const coastal = !LANDLOCKED.has(c.i2) && c.km2 > 0;
+  const mix = [['inf', 0.42], ['armor', 0.2], ['art', 0.12], ['air', 0.14], ['naval', coastal ? 0.08 : 0], ['missile', sc.nukes || sc.missiles ? 0.03 : 0], ['sf', 0.01]];
+  const nU = Math.max(1, Math.min(10, Math.round(Math.sqrt(cs.pts) / 2.4)));
+  const tot = mix.reduce((s, x) => s + x[1], 0); let k = 0; const counts = {};
+  for (let u = 0; u < nU; u++) { let r = rnd(G) * tot, t = 'inf'; for (const [tt, w] of mix) { r -= w; if (r <= 0) { t = tt; break; } } if (nU >= 6 && u < 2) t = u ? 'armor' : 'inf'; counts[t] = (counts[t] || 0) + 1; }
+  if (nU === 1) { /* 소국: 보병 한 개 */ counts.inf = 1; for (const t of Object.keys(counts)) if (t !== 'inf') delete counts[t]; }
+  const wsum = Object.entries(counts).reduce((s, [t, n]) => s + n * TYPES[t].cost, 0);
+  for (const [t, n] of Object.entries(counts)) for (let j = 0; j < n; j++) {
+    const sz = cs.pts * TYPES[t].cost / wsum; // 비용 가중으로 전력 배분
+    spawn(G, i, t, sz);
+  }
+}
+export function spawn(G, i, t, sz) {
+  const cs = G.cs[i]; const n = G.U.filter(u => u.o === i && u.t === t).length + 1;
+  const [x, y] = [DATA[i].ax + (rnd(G) - 0.5) * 6, DATA[i].ay + (rnd(G) - 0.5) * 6];
+  const u = { id: G.uid++, o: i, h: i, t, n, sz: Math.max(0.2, sz), hp: 100, x, y, hx: x, hy: y, ord: null, cd: 0, xp: 0 };
+  G.U.push(u); return u;
+}
+export function note(G, txt, kind, tid) { G.log.unshift({ day: G.day, txt, kind: kind || 'sys', tid }); if (G.log.length > 300) G.log.pop(); G.ev.push({ day: G.day, kind, tid, txt }); if (G.ev.length > 60) G.ev.shift(); }
+
+// ---------- 조회 ----------
+export const owner = (G, t) => G.terr[t];
+export const empireOf = (G, o) => { const r = []; for (let t = 0; t < N; t++) if (G.terr[t] === o) r.push(t); return r; };
+export const unitsOf = (G, o) => G.U.filter(u => u.o === o);
+export const power = (G, o) => G.U.reduce((s, u) => s + (u.o === o ? u.sz * u.hp / 100 : 0), 0);
+export function areaShare(G, o) { let a = 0; for (let t = 0; t < N; t++) if (G.terr[t] === o && playable(t)) a += DATA[t].km2; return a / TOTAL_KM2; }
+export const atWar = (G, a, b) => G.W.some(w => (w.A.includes(a) && w.D.includes(b)) || (w.A.includes(b) && w.D.includes(a)));
+export const warsOf = (G, a) => G.W.filter(w => w.A.includes(a) || w.D.includes(a));
+export const isAllied = (G, a, b) => G.cs[a].al.includes(b);
+export const inTruce = (G, a, b) => (G.truce[a < b ? a + ',' + b : b + ',' + a] || 0) > G.day;
+export function rel(G, a, b) {
+  if (a === b) return 100; const k = a < b ? a * 512 + b : b * 512 + a; const A = G.cs[a], B = G.cs[b];
+  let base = (hash2(a, b) - 0.5) * 30;
+  if (A.bloc && B.bloc) base += A.bloc === B.bloc ? 32 : (SCEN[G.scenario].rivals || []).some(r => (r[0] === A.bloc && r[1] === B.bloc) || (r[1] === A.bloc && r[0] === B.bloc)) ? -34 : -6;
+  if (NB[a].includes(b)) base -= 6; if (A.al.includes(b)) base += 30; if (A.trade.includes(b)) base += 10;
+  return Math.max(-100, Math.min(100, Math.round(base + (G.rel[k] || 0))));
+}
+export function addRel(G, a, b, d) { const k = a < b ? a * 512 + b : b * 512 + a; G.rel[k] = Math.max(-80, Math.min(80, (G.rel[k] || 0) + d)); }
+export function reachKind(G, from, to) { // from, to: 영토 id
+  if (NB[from].includes(to)) return 'land'; if (SEA[from].includes(to)) return 'sea'; return null;
+}
+// 한 나라(제국)의 영토가 해당 영토에 닿는지
+export function borderTerrs(G, o, tid) { const r = []; for (const t of NB[tid]) if (G.terr[t] === o) r.push([t, 'land']); for (const t of SEA[tid]) if (G.terr[t] === o) r.push([t, 'sea']); return r; }
+export function canReach(G, u, tid) {
+  const T = TYPES[u.t]; const ux = u.x, uy = u.y; const ta = DATA[tid];
+  const d = Math.hypot(ta.ax - ux, ta.ay - uy);
+  if (T.ground) { // 지상군: 육지 인접 또는 해상 연결(상륙)
+    for (const [t] of borderTerrs(G, u.o, tid)) return true; // 내 영토가 맞닿아 있음
+    // 이미 점령한 영토 근처에 있으면 이어서 공격
+    if (u.at != null && (NB[u.at].includes(tid) || SEA[u.at].includes(tid))) return true; return false;
+  }
+  return d <= T.range; // 공군·해군·미사일: 사거리
+}
+
+// ---------- 외교 ----------
+export function acceptScore(G, kind, a, b) { // a가 b에게 제안
+  const r = rel(G, a, b), A = G.cs[a], B = G.cs[b]; let s = r / 100;
+  const common = A.al.filter(x => B.al.includes(x)).length * 0.1; s += common;
+  if (kind === 'alliance') { s -= 0.25; if (A.bloc && A.bloc === B.bloc) s += 0.35; if (power(G, a) > power(G, b) * 3) s += 0.1; if (warsOf(G, b).length) s += 0.1; }
+  if (kind === 'nap') { s += 0.1; s -= B.aggr * 0.4; }
+  if (kind === 'trade') { s += 0.2; }
+  if (kind === 'peace') { return null; }
+  return s;
+}
+export const verdict = s => s == null ? '' : s > 0.35 ? '높음' : s > 0.05 ? '보통' : '낮음';
+export function propose(G, kind, a, b) {
+  const s = acceptScore(G, kind, a, b); const ok = s > 0.05 + (hash2(a + G.day, b) - 0.5) * 0.1 && !atWar(G, a, b);
+  const A = G.cs[a], B = G.cs[b];
+  if (!ok) { addRel(G, a, b, -2); return { ok: false, msg: `${iga(B.name)} 제안을 거절했다.` }; }
+  if (kind === 'alliance') { if (!A.al.includes(b)) A.al.push(b); if (!B.al.includes(a)) B.al.push(a); addRel(G, a, b, 10); note(G, `${gwa(A.name)} ${iga(B.name)} 동맹을 맺었다.`, 'dipl'); }
+  if (kind === 'nap') { A.nap.push({ id: b, until: G.day + 1825 }); B.nap.push({ id: a, until: G.day + 1825 }); addRel(G, a, b, 8); note(G, `${gwa(A.name)} ${iga(B.name)} 불가침 조약을 맺었다.`, 'dipl'); }
+  if (kind === 'trade') { if (!A.trade.includes(b)) A.trade.push(b); if (!B.trade.includes(a)) B.trade.push(a); addRel(G, a, b, 6); note(G, `${gwa(A.name)} ${iga(B.name)} 무역 협정을 맺었다.`, 'dipl'); }
+  return { ok: true, msg: `${iga(B.name)} 수락했다.` };
+}
+export function aid(G, a, b, amt) { const A = G.cs[a]; if (A.treasury < amt) return false; A.treasury -= amt; G.cs[b].treasury += amt * 0.8; addRel(G, a, b, Math.min(12, 2 + amt / Math.max(500, G.cs[b].R0) * 8)); return true; }
+export function sanction(G, a, b) { if (!G.sanc.some(s => s[0] === a && s[1] === b)) G.sanc.push([a, b]); addRel(G, a, b, -12); note(G, `${iga(G.cs[a].name)} ${G.cs[b].name}에 제재를 시작했다.`, 'dipl'); }
+export function liftSanction(G, a, b) { G.sanc = G.sanc.filter(s => !(s[0] === a && s[1] === b)); }
+export function napActive(G, a, b) { return G.cs[a].nap.some(n => n.id === b && n.until > G.day); }
+export function canDeclare(G, a, b) {
+  if (a === b) return '자기 자신'; if (!G.cs[b].alive || !G.cs[a].alive) return '존재하지 않음';
+  if (atWar(G, a, b)) return '이미 교전 중'; if (isAllied(G, a, b)) return '동맹국'; if (inTruce(G, a, b)) return '휴전 중';
+  return null;
+}
+export function declareWar(G, a, d, silent) { // a, d: 나라(소유자) id
+  const A = G.cs[a], D = G.cs[d]; const brk = napActive(G, a, d);
+  if (brk) { A.nap = A.nap.filter(n => n.id !== d); D.nap = D.nap.filter(n => n.id !== a); for (let i = 0; i < N; i++) if (G.cs[i].alive && i !== a) addRel(G, a, i, -6); A.stab -= 6; }
+  const w = { id: G.wid++, A: [a], D: [d], start: G.day, atk: a, def: d, ex: 0, init: [] };
+  // 동맹 참전
+  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && rnd(G) < 0.8 && !atWar(G, x, a)) { w.D.push(x); }
+  for (const x of A.al) if (G.cs[x].alive && x !== d && !w.D.includes(x) && !isAllied(G, d, x) && rnd(G) < (silent ? 0.9 : 0.18) && rel(G, x, d) < 15 && !atWar(G, x, d)) { w.A.push(x); }
+  G.W.push(w); G.stats.wars++;
+  for (const x of w.D) for (const y of w.A) addRel(G, x, y, -25);
+  if (!silent || true) note(G, `${iga(A.name)} ${D.name}에 선전포고했다.${w.A.length > 1 || w.D.length > 1 ? ` (참전: ${[...w.A.slice(1), ...w.D.slice(1)].map(i => G.cs[i].name).join(', ')})` : ''}`, 'war', empireOf(G, d)[0]);
+  return w;
+}
+export function peace(G, w, how) { // 종전
+  G.W = G.W.filter(x => x !== w);
+  for (const x of w.A) for (const y of w.D) { const k = x < y ? x + ',' + y : y + ',' + x; G.truce[k] = G.day + 540; }
+  for (const f of G.F.slice()) if (f.w === w.id) G.F.splice(G.F.indexOf(f), 1);
+  for (const u of G.U) if (u.ord && u.ord.tid != null && !G.W.some(ww => isHostile(G, u.o, G.terr[u.ord.tid], ww))) { if (u.ord.k === 'attack') { u.ord = { k: 'move', tid: u.h }; } }
+  note(G, `${gwa(G.cs[w.atk].name)} ${G.cs[w.def].name}의 전쟁이 ${how || '휴전으로'} 끝났다.`, 'peace');
+}
+const isHostile = (G, a, b, w) => (w.A.includes(a) && w.D.includes(b)) || (w.A.includes(b) && w.D.includes(a));
+// 휴전 제안: 수락 여부
+export function ceasefireVerdict(G, w, me) {
+  const mine = w.A.includes(me) ? w.A : w.D, their = mine === w.A ? w.D : w.A;
+  const pm = mine.reduce((s, x) => s + power(G, x), 0), pt = their.reduce((s, x) => s + power(G, x), 0);
+  const days = G.day - w.start; let s = 0.15 + (pm / (pt + 0.01) < 0.7 ? 0.4 : pm / (pt + 0.01) > 1.5 ? -0.35 : 0) + Math.min(0.4, days / 365 * 0.3) + w.ex * 0.5;
+  for (const x of their) s += G.cs[x].fat * 0.4;
+  return s;
+}
+
+// ---------- 명령 ----------
+export function order(G, u, k, tid) {
+  if (k === 'move') { u.ord = { k: 'move', tid }; u.at = null; return null; }
+  const o = G.terr[tid]; if (o === u.o) { u.ord = { k: 'move', tid }; return null; }
+  if (!atWar(G, u.o, o)) return `${gwa(G.cs[o].name)} 교전 중이 아니다. 먼저 선전포고가 필요하다.`;
+  if (!canReach(G, u, tid)) return TYPES[u.t].ground ? '지상군은 맞닿은 영토나 바다 건너 인접 영토만 공격할 수 있다.' : '사거리 밖이다.';
+  u.ord = { k: 'attack', tid }; return null;
+}
+export function recruit(G, o, t, sz) {
+  const cs = G.cs[o]; const cost = Math.round(sz * TYPES[t].cost * 120 * (1 - cs.tech[0] * 0.03)); if (cs.treasury < cost) return { ok: false, cost };
+  if (SCEN[G.scenario].noType && SCEN[G.scenario].noType.includes(t)) return { ok: false, cost, msg: '이 시대에는 편성할 수 없다.' };
+  cs.treasury -= cost; const u = spawn(G, o, t, sz); u.hp = 70; cs.pts += sz; cs.target += sz * 0.9; return { ok: true, cost, u };
+}
+export function researchSel(G, o, i) { G.cs[o].rsel = i; }
+export function nuke(G, a, tid) { // 핵 공격
+  const A = G.cs[a]; if (A.nuc <= 0) return '핵무기가 없다.'; const o = G.terr[tid]; if (!atWar(G, a, o)) return '교전 중인 상대만 공격할 수 있다.';
+  A.nuc--; G.nukes++; const D = G.cs[o]; D.gdp *= 0.8; D.pop *= 0.88; D.stab -= 25;
+  for (const u of G.U) if (u.o === o && Math.hypot(u.x - DATA[tid].ax, u.y - DATA[tid].ay) < 60) { u.hp -= 70; }
+  for (let i = 0; i < N; i++) if (G.cs[i].alive && i !== a) { addRel(G, a, i, -25); }
+  for (const f of G.F) if (f.tid === tid) f.prog = Math.min(1, f.prog + 0.4);
+  note(G, `☢ ${iga(A.name)} ${DATA[tid].ko}에 핵 공격을 감행했다!`, 'nuke', tid);
+  if (G.nukes >= 4) endGame(G, 'nuclear');
+  return null;
+}
+
+// ---------- 하루 진행 ----------
+export function step(G) {
+  if (G.over) return; G.day++;
+  moveUnits(G); fronts(G);
+  if (G.day % 5 === 0) aiMilitary(G);
+  if (G.day % 30 === 0) monthly(G);
+  if (G.day % 15 === 0) hist(G);
+  runEvents(G);
+  checkEnd(G);
+}
+function moveUnits(G) {
+  for (const u of G.U) {
+    const T = TYPES[u.t];
+    if (u.ord) {
+      const ta = DATA[u.ord.tid]; let tx = ta.ax, ty = ta.ay; if (u.ord.k === 'move' && u.ord.tid === u.h) { tx = u.hx; ty = u.hy; }
+      if (u.ord.k === 'attack' && !T.ground) { // 원거리 부대는 사거리 내에 머물며 지원
+        const d = Math.hypot(tx - u.x, ty - u.y); if (d <= T.range * 0.7) { u.arrived = true; continue; }
+      }
+      const d = Math.hypot(tx - u.x, ty - u.y); const sp = T.spd * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.04) * (u.hp < 40 ? 0.6 : 1);
+      if (d <= sp) { u.x = tx; u.y = ty; u.arrived = true; if (u.ord.k === 'move') { u.at = u.ord.tid; if (u.ord.tid === u.h) u.ord = null; else u.ord = null; } } else { u.x += (tx - u.x) / d * sp; u.y += (ty - u.y) / d * sp; u.arrived = false; }
+    } else { // 대기 중: 원위치 회복
+      const d = Math.hypot(u.hx - u.x, u.hy - u.y); if (d > 1) { const sp = T.spd; if (d <= sp) { u.x = u.hx; u.y = u.hy; } else { u.x += (u.hx - u.x) / d * sp; u.y += (u.hy - u.y) / d * sp; } } else if (u.hp < 100) u.hp = Math.min(100, u.hp + 1.2);
+      u.arrived = false;
+    }
+    if (u.cd > 0) u.cd--;
+  }
+}
+function sideOf(w, o) { return w.A.includes(o) ? 'A' : w.D.includes(o) ? 'D' : null; }
+function fronts(G) {
+  // 공격 명령을 가진 도착 부대로부터 전선 생성
+  for (const u of G.U) {
+    if (!u.ord || u.ord.k !== 'attack') continue; const tid = u.ord.tid; const tT = TYPES[u.t]; if (!u.arrived && tT.ground) continue;
+    const def = G.terr[tid]; const w = G.W.find(ww => isHostile(G, u.o, def, ww)); if (!w) { u.ord = null; continue; }
+    if (!G.F.some(f => f.tid === tid && f.w === w.id)) G.F.push({ w: w.id, tid, prog: 0.0, ang: Math.atan2(DATA[tid].ay - u.hy, DATA[tid].ax - u.hx), by: u.o });
+  }
+  const dead = [];
+  for (const f of G.F.slice()) {
+    const w = G.W.find(x => x.id === f.w); if (!w) { G.F.splice(G.F.indexOf(f), 1); continue; }
+    const tid = f.tid, def = G.terr[tid]; const ta = DATA[tid];
+    if (sideOf(w, def) == null) { G.F.splice(G.F.indexOf(f), 1); continue; }
+    const dSide = sideOf(w, def), aSide = dSide === 'A' ? 'D' : 'A';
+    let A = 0, D = 0, aAir = 0, dAir = 0; const atk = [], dfn = [];
+    for (const u of G.U) {
+      const T = TYPES[u.t], sd = sideOf(w, u.o); if (!sd) continue; const eff = u.sz * u.hp / 100 * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.08);
+      if (sd === aSide) { if (u.ord && u.ord.k === 'attack' && u.ord.tid === tid && (u.arrived || !T.ground)) { const p = eff * T.att * (u.t === 'sf' ? 1 : 1); A += p; atk.push(u); if (u.t === 'air') aAir += eff; } }
+      else { const d = Math.hypot(u.x - ta.ax, u.y - ta.ay); if (d < 30) { const p = eff * T.def; D += p; dfn.push(u); if (u.t === 'air') dAir += eff; } else if (!u.ord && TYPES[u.t].ground && d < 260 && G.terr[u.h] === def) { const p = eff * T.def * 0.25 * (1 / (1 + d / 90)); D += p; dfn.push(u); } else if (T.range && d < T.range && !T.sea) { D += eff * T.att * 0.3; if (u.t === 'air') dAir += eff * 0.4; } }
+    }
+    // 수비대·지형·요새
+    const gar = 0.9 + 1.8 * Math.sqrt(DATA[tid].pop / 1e6) * (0.5 + G.cs[def].stab / 200); D += gar; const fort = 1.25 + (G.cs[def].tech[0]) * 0.03;
+    const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort;
+    f.A = A; f.D = D;
+    if (A <= 0) { f.prog = Math.max(0, f.prog - 0.03); if (f.prog <= 0 && !G.U.some(u => u.ord && u.ord.tid === tid && u.ord.k === 'attack')) G.F.splice(G.F.indexOf(f), 1); continue; }
+    const r = A / (A + D); const sup = 1;
+    f.prog += (r - 0.5) * 0.09 * Math.min(1.5, 0.5 + A / (D + 1)); if (f.prog < 0) f.prog = 0;
+    // 손실
+    const lossA = 2.4 * (D / (A + D)) * 1.0, lossD = 2.2 * (A / (A + D));
+    for (const u of atk) { u.hp -= lossA * (0.6 + 0.8 / (1 + u.sz * 0.1)) * (u.t === 'air' ? 0.7 : 1); u.xp += 0.2; }
+    for (const u of dfn) { u.hp -= lossD * (0.6 + 0.8 / (1 + u.sz * 0.1)); }
+    G.cs[def].gdp *= 1 - 0.0004 * (r > 0.4 ? 1 : 0.4);
+    w.ex += 0.0006;
+    for (const u of [...atk, ...dfn]) if (u.hp <= 0) dead.push(u);
+    if (f.prog >= 1) { capture(G, f, w); }
+  }
+  if (dead.length) for (const u of new Set(dead)) killUnit(G, u);
+}
+function killUnit(G, u) { const i = G.U.indexOf(u); if (i < 0) return; G.U.splice(i, 1); const cs = G.cs[u.o]; cs.pts = Math.max(0, cs.pts - u.sz); G.stats.kills++; if (u.o === G.player) G.stats.lost++; }
+function capture(G, f, w) {
+  const tid = f.tid, old = G.terr[tid]; const atkSide = sideOf(w, old) === 'A' ? 'D' : 'A'; const atks = (atkSide === 'A' ? w.A : w.D);
+  // 가장 많이 기여한 공격국이 점령
+  let best = f.by; const cnt = {}; for (const u of G.U) if (u.ord && u.ord.k === 'attack' && u.ord.tid === tid && atks.includes(u.o)) cnt[u.o] = (cnt[u.o] || 0) + u.sz; let bv = -1; for (const [o, v] of Object.entries(cnt)) if (v > bv) { bv = v; best = +o; }
+  if (!atks.includes(best)) best = atks[0];
+  G.terr[tid] = best; G.F.splice(G.F.indexOf(f), 1); G.stats.captured++;
+  const A = G.cs[best]; A.capt = (A.capt || 0) + 1; const D = G.cs[old]; const share = DATA[tid].pop / Math.max(1, DATA[tid].pop + 0);
+  // 영토 자원 이전
+  const fracP = D.pop > 0 ? Math.min(1, DATA[tid].pop * (SCEN[G.scenario].popMult || 1) / Math.max(1, ownedPop(G, old, tid))) : 0;
+  const mv = Math.max(0.05, Math.min(1, fracP)); const gdpMove = D.gdp * mv * 0.8, popMove = D.pop * mv * 0.9; D.gdp -= gdpMove; D.pop -= popMove; A.gdp += gdpMove * 0.8; A.pop += popMove; D.stab -= 10; A.stab = Math.min(100, A.stab + 3);
+  note(G, `${iga(A.name)} ${eul(DATA[tid].ko)} 점령했다.${old !== tid && G.terr[old] !== old ? '' : ''}`, 'capture', tid);
+  // 수도(본토) 함락: 해당 나라의 모든 영토가 넘어감
+  const left = empireOf(G, old);
+  if (left.length === 0 || old === tid && !left.includes(D.cap)) {
+    for (const t of left) G.terr[t] = best;
+    if (left.length || true) eliminate(G, old, best);
+  }
+  // 전선이 열려 있는 다른 유닛의 명령 정리
+  for (const u of G.U) if (u.ord && u.ord.tid === tid && u.ord.k === 'attack') u.ord = u.o === best ? { k: 'move', tid } : null;
+}
+function ownedPop(G, o, extra) { let p = 0; for (let t = 0; t < N; t++) if (G.terr[t] === o || t === extra) p += DATA[t].pop; return p; }
+function eliminate(G, o, by) {
+  const D = G.cs[o], A = G.cs[by]; if (!D.alive) return; D.alive = false;
+  A.gdp += D.gdp * 0.6; A.pop += D.pop; A.treasury += D.treasury * 0.5; D.gdp = D.pop = 0;
+  for (const u of G.U.slice()) if (u.o === o) { if (rnd(G) < 0.5) { u.o = by; u.h = by; u.hx = DATA[by].ax; u.hy = DATA[by].ay; u.ord = null; u.n = G.U.filter(x => x.o === by && x.t === u.t).length + 1; A.pts += u.sz; u.hp = Math.min(u.hp, 55); } else killUnit(G, u); }
+  for (const w of G.W.slice()) { w.A = w.A.filter(x => x !== o); w.D = w.D.filter(x => x !== o); if (w.A.length === 0 || w.D.length === 0) peace(G, w, '한쪽의 항복으로'); }
+  for (let i = 0; i < N; i++) { const c = G.cs[i]; c.al = c.al.filter(x => x !== o); c.trade = c.trade.filter(x => x !== o); }
+  note(G, `${iga(D.name)} ${A.name}에 병합되며 멸망했다.`, 'fall', DATA[o] && D.cap);
+  if (o === G.player) endGame(G, 'defeat');
+}
+
+// ---------- AI: 군사 ----------
+function aiMilitary(G) {
+  const ph = G.day / 5 | 0;
+  for (const w of G.W) for (const me of [...w.A, ...w.D]) {
+    if (me === G.player && !G.deleg) continue; if ((me + ph) % 3) continue; if (!G.cs[me].alive) continue;
+    const foes = (w.A.includes(me) ? w.D : w.A);
+    // 목표: 적 영토 중 내 영토와 닿고 가장 약한 곳
+    const cands = []; for (let t = 0; t < N; t++) { const o = G.terr[t]; if (!foes.includes(o)) continue; const bt = borderTerrs(G, me, t); if (bt.length) { const gar = 1 + 1.8 * Math.sqrt(DATA[t].pop / 1e6); const near = G.U.reduce((s, u) => s + (u.o === o && Math.hypot(u.x - DATA[t].ax, u.y - DATA[t].ay) < 40 ? u.sz : 0), 0); cands.push([t, gar + near, bt]); } }
+    cands.sort((a, b) => a[1] - b[1]);
+    const mine = G.U.filter(u => u.o === me && u.hp > 35);
+    const idle = mine.filter(u => !u.ord || u.ord.k === 'move');
+    const home = G.W.some(x => sideOf(x, me)) ? 0.25 : 0;
+    let sent = 0; const target = cands[0];
+    if (target) {
+      // 아군 집결 후 공격: 지상군은 가장 가까운 거점으로
+      const tid = target[0];
+      for (const u of idle) { const T = TYPES[u.t]; if (T.ground ? canReach(G, u, tid) : (Math.hypot(DATA[tid].ax - u.x, DATA[tid].ay - u.y) <= T.range)) { if (sent < idle.length * (1 - home) + 0.5) { u.ord = { k: 'attack', tid }; sent++; } } }
+    }
+    // 방어: 위협받는 내 영토로 예비대 이동
+    for (const f of G.F) { if (G.terr[f.tid] !== me) continue; const near = G.U.filter(u => u.o === me && !u.ord && TYPES[u.t].ground && Math.hypot(u.x - DATA[f.tid].ax, u.y - DATA[f.tid].ay) < 300).slice(0, 4); for (const u of near) u.ord = { k: 'move', tid: f.tid }; }
+  }
+}
+
+// ---------- 월간 ----------
+function monthly(G) {
+  const sc = SCEN[G.scenario];
+  const warCount = G.W.length;
+  for (let i = 0; i < N; i++) {
+    const cs = G.cs[i]; if (!cs.alive) continue; const isP = i === G.player;
+    const eco = 1 + cs.tech[3] * 0.012; const growth = (0.0016 + (cs.stab - 50) / 50 * 0.0008) * eco - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.0012 : 0);
+    cs.gdp *= 1 + growth; cs.pop *= 1 + 0.0006; let trade = 0; for (const t of cs.trade) if (G.cs[t].alive) trade += 0.0005; cs.gdp *= 1 + trade;
+    for (const s of G.sanc) if (s[1] === i) cs.gdp *= 0.994;
+    const R = cs.gdp / 12 * cs.tax * (isP ? [1.3, 1, 0.92, 0.82][G.diff] || 1 : 1);
+    const b = cs.bud; const milF = R * b.mil, rdF = R * b.rd, soc = R * b.soc;
+    cs.treasury += soc * 0.4 + (cs.treasury < 0 ? 0 : 0); cs.R = R;
+    // 연구
+    cs.rp[cs.rsel] += rdF; const cost = cs.R0 * 1.2 * (cs.tech[cs.rsel] + 1) * 6; if (cs.tech[cs.rsel] < 5 && cs.rp[cs.rsel] >= cost) { cs.rp[cs.rsel] -= cost; cs.tech[cs.rsel]++; if (isP) note(G, `연구 완료: ${TECH[cs.rsel][1]} ${cs.tech[cs.rsel]}단계`, 'tech'); if (!isP) cs.rsel = (cs.rsel + 1) % 4; }
+    // 군비 → 전력 목표
+    cs.target = Math.max(0.5, milF * PTS_PER_M * 12 / 12 * 1); cs.target = milF * 12 * PTS_PER_M * (1 + cs.tech[0] * 0.02);
+    const ratio = Math.max(0.92, Math.min(1.06, cs.target / Math.max(0.1, cs.pts)));
+    const mine = G.U.filter(u => u.o === i);
+    if (mine.length === 0 && cs.target > 0.8) { spawn(G, i, 'inf', Math.min(cs.target, 3)); cs.pts += Math.min(cs.target, 3); }
+    else if (ratio !== 1) for (const u of mine) { const n = u.sz * ratio; cs.pts += n - u.sz; u.sz = n; }
+    // 안정도
+    const socT = (b.soc - 0.5) * 80 + 55 - (cs.tax - 0.2) * 100 - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 8 : 0) - cs.fat * 20;
+    cs.stab += (socT - cs.stab) * 0.08; cs.stab = Math.max(0, Math.min(100, cs.stab));
+    cs.fat = Math.max(0, cs.fat + (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.02 : -0.03));
+    if (cs.stab < 8 && rnd(G) < 0.1) { cs.gdp *= 0.97; note(G, `${cs.name}에서 대규모 소요가 발생했다.`, 'event'); cs.stab += 14; }
+    if (!isP || G.deleg === 'full') aiEconomy(G, i);
+  }
+  // 외교·전쟁 AI
+  const capW = sc.warCap + (G.diff >= 2 ? 3 : 0);
+  const am = [0.6, 1, 1.4, 1.9][G.diff] || 1;
+  for (let i = 0; i < N; i++) {
+    const cs = G.cs[i]; if (!cs.alive || i === G.player) continue;
+    // 평화 제안
+    for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
+    // 동맹/조약
+    if (rnd(G) < 0.03) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
+    if (rnd(G) < 0.04) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.trade.includes(x) && x !== G.player && rel(G, i, x) > 5 && !atWar(G, i, x)); if (cand.length) propose(G, 'trade', i, cand[(rnd(G) * cand.length) | 0]); }
+    // 선전포고
+    if (G.W.length < capW && !warsOf(G, i).length && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1)) {
+      const my = power(G, i); const cand = [];
+      for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = my / th + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (my / th > 1.2 || (rr < -40 && my / th > 0.8)) cand.push([o, sc3]); }
+      if (cand.length) { cand.sort((a, b) => b[1] - a[1]); declareWar(G, i, cand[0][0]); }
+    }
+    // 핵 (절박한 핵보유국만)
+    if (cs.nuc > 0 && warsOf(G, i).length && rnd(G) < 0.004 * (cs.fat + 0.2) && sc.nukes) { const f = G.F.find(f => G.terr[f.tid] === i); if (f) { const aTid = f.tid; const att = G.U.find(u => u.ord && u.ord.tid === aTid && u.o !== i); if (att) { const tt = empireOf(G, att.o)[0]; if (tt != null && atWar(G, i, att.o)) nuke(G, i, tt); } } }
+  }
+  // 플레이어 방어용: 휴전 제안 만료
+  if (G.pend && G.day - G.pend.day > 60) G.pend = null;
+  // 전쟁 피로 → 강제 소강
+  for (const w of G.W.slice()) { if (w.A.includes(G.player) || w.D.includes(G.player)) continue; if (w.ex > 0.6) peace(G, w); }
+}
+function aiEconomy(G, i) {
+  const cs = G.cs[i]; const war = G.W.some(w => w.A.includes(i) || w.D.includes(i));
+  const base = cs.bud.mil; const dflt = Math.max(0.02, Math.min(0.7, DATA[i].mil / Math.max(1, DATA[i].gdp * cs.tax)));
+  const want = war ? Math.min(0.45, dflt * 1.8 + 0.05) : dflt;
+  cs.bud.mil = round2(base + (want - base) * 0.2); cs.bud.rd = war ? 0.05 : 0.06; cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd);
+  // 국고 사용: 전시에 국고로 병력 보강
+  if (cs.treasury > cs.R0 * 8 && war) { const sz = cs.treasury * 0.2 / (120 * TYPES.inf.cost); const mine = G.U.filter(u => u.o === i && u.ord == null); if (mine.length) { const u = mine[0]; u.sz += sz * 0.5; cs.pts += sz * 0.5; cs.treasury *= 0.8; } }
+}
+function hist(G) {
+  const row = { d: G.day, p: G.player != null ? G.player : -1 };
+  const top = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) top.push([i, G.cs[i].gdp]);
+  if (G.player != null) { row.g = G.cs[G.player].gdp; row.m = power(G, G.player); row.a = areaShare(G, G.player); row.s = G.cs[G.player].stab; } G.hist.push(row); if (G.hist.length > 400) G.hist.shift();
+}
+
+// ---------- 이벤트 ----------
+export const RANDOM_EVENTS = [
+  { id: 'boom', ko: '경기 호황', txt: '수출이 급증해 경제가 활기를 띤다.', a: { ko: '받아들인다 (GDP +2.5%)', f: (G, i) => { G.cs[i].gdp *= 1.025; } } },
+  { id: 'slump', ko: '경기 침체', txt: '국제 수요가 줄어 경기가 가라앉고 있다.', a: { ko: '긴축한다 (안정도 -3, GDP -1%)', f: (G, i) => { G.cs[i].stab -= 3; G.cs[i].gdp *= 0.99; } }, b: { ko: '재정을 푼다 (국고 -10%, GDP +0.5%)', f: (G, i) => { G.cs[i].treasury *= 0.9; G.cs[i].gdp *= 1.005; G.cs[i].stab += 2; } } },
+  { id: 'coup', ko: '군부 불만', txt: '군 일각에서 처우 개선을 요구하며 술렁인다.', a: { ko: '군비를 올려 달랜다 (군비 +2%p)', f: (G, i) => { const b = G.cs[i].bud; b.mil = round2(Math.min(0.7, b.mil + 0.02)); b.soc = round2(1 - b.mil - b.rd); } }, b: { ko: '엄정 대응 (안정도 -6)', f: (G, i) => { G.cs[i].stab -= 6; } } },
+  { id: 'tech', ko: '기술 도약', txt: '연구진이 뜻밖의 성과를 냈다.', a: { ko: '연구 중인 분야에 투입', f: (G, i) => { const c = G.cs[i]; c.rp[c.rsel] += c.R0 * 3; } } },
+  { id: 'disaster', ko: '자연재해', txt: '대규모 재해가 발생해 복구가 필요하다.', a: { ko: '복구비를 지원한다 (국고 -15%)', f: (G, i) => { G.cs[i].treasury *= 0.85; G.cs[i].stab += 3; } }, b: { ko: '민간에 맡긴다 (GDP -2%)', f: (G, i) => { G.cs[i].gdp *= 0.98; G.cs[i].stab -= 3; } } },
+  { id: 'refugee', ko: '난민 유입', txt: '이웃 나라의 혼란으로 난민이 몰려든다.', a: { ko: '수용한다 (안정도 -2, 외교 호감↑)', f: (G, i) => { G.cs[i].stab -= 2; for (const x of NB[i]) addRel(G, i, x, 3); } }, b: { ko: '국경을 닫는다 (외교 호감↓)', f: (G, i) => { for (const x of NB[i]) addRel(G, i, x, -3); } } },
+  { id: 'spy', ko: '정보 유출', txt: '군사 정보 유출 사건이 터졌다.', a: { ko: '수사한다 (국고 -5%)', f: (G, i) => { G.cs[i].treasury *= 0.95; G.cs[i].stab += 1; } } },
+];
+function runEvents(G) {
+  const sc = SCEN[G.scenario];
+  G.done = G.done || {}; for (const e of sc.events || []) if (!G.done[e.id] && G.day >= e.day) { G.done[e.id] = 1; e.f(G, { declareWar, note, BY_I2, addRel, atWar, N }); }
+  if (G.player != null && G.day % 60 === 0 && !G.pend && rnd(G) < 0.55 && !G.over) { const ev = RANDOM_EVENTS[(rnd(G) * RANDOM_EVENTS.length) | 0]; G.pend = { k: 'event', id: ev.id, day: G.day }; }
+}
+export function resolveEvent(G, choice) { const p = G.pend; if (!p) return; G.pend = null; if (p.k === 'event') { const ev = RANDOM_EVENTS.find(e => e.id === p.id); const c = ev[choice] || ev.a; c.f(G, G.player); note(G, `${ev.ko}: ${c.ko}`, 'event'); } else if (p.k === 'peace') { const w = G.W.find(x => x.id === p.wid); if (choice === 'a' && w) peace(G, w); } }
+
+// ---------- 종료 ----------
+export function score(G, o) {
+  const c = G.cs[o]; if (!c) return 0; const a = areaShare(G, o);
+  return Math.round(Math.sqrt(c.pop / 1e6) * 40 + Math.sqrt(c.gdp) * 0.25 + a * 6000 + power(G, o) * 0.5 + (c.capt || 0) * 25);
+}
+function checkEnd(G) {
+  if (G.over) return; const p = G.player;
+  if (p != null) {
+    const a = areaShare(G, p); if (!G.cs[p].alive) return endGame(G, 'defeat');
+    if (G.goal === 'hegemony' && a >= 0.5) return endGame(G, 'hegemony');
+    if (a >= 0.999 || G.cs.every((c, i) => !c.alive || i === p || false)) return endGame(G, 'conquest');
+    if (G.cs[p].stab <= 0) return endGame(G, 'collapse');
+  } else { const owners = new Set(G.terr.filter((t, i) => playable(i))); if (owners.size === 1) return endGame(G, 'conquest'); }
+  if (G.day >= G.endDay) endGame(G, 'time');
+}
+export function endGame(G, kind) { if (G.over) return; G.over = { kind, day: G.day, score: G.player != null ? score(G, G.player) : 0, area: G.player != null ? areaShare(G, G.player) : 0 }; note(G, kind === 'defeat' ? '패배했다.' : kind === 'collapse' ? '정부가 붕괴했다.' : kind === 'time' ? '시나리오 기간이 끝났다.' : kind === 'nuclear' ? '핵전쟁으로 문명이 무너졌다.' : '승리했다!', 'end'); }
+
+export function ranking(G) { const r = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) r.push([i, score(G, i)]); r.sort((a, b) => b[1] - a[1]); return r; }
+export { DATA, TOTAL_KM2, SCEN, BLOC_KO, LANDLOCKED, PTS_PER_M };
