@@ -167,3 +167,5 @@ input[type=search]{-webkit-user-select:text;user-select:text}
 .w60r{min-width:64px;text-align:right}
 
 @media(min-width:761px){#pop.wd{left:12px;transform:none;top:258px;bottom:44px;max-height:none;width:430px}}
+
+@media(max-width:760px){#top .kv.tg{display:flex!important}#top .kv.tg .l{display:inline}}
