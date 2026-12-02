@@ -190,6 +190,7 @@ export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'a
 
 export const EVO = { on: true, minRk0: 50, rank: [110, 70, 35, 15], ko: ['개발도상', '산업화', '신흥국', '지역 강국', '강대국'], rd: 0.2, indFloor: 0.1, nukeAt: 2, nukes: [0, 0, 1, 2, 3], deter: 0.35 }; // 약소국→강대국 진화 단계 (on:false로 끄기)
 export const TRIBUTE = { on: true, k: 0.3 }; // 속국 공물·병력 흡수: 속국 월 수입의 k를 종주국 국고로, 속국 부대 일부를 종주국 군사력(pts)으로 (on:false로 끄기)
+export const LONGSTAB = { on: true, warPen: 4, fatK: 10, occK: 2.5, occMax: 12, revoltMul: 0.25, fatCap: 1.2 }; // 장기전(20년 초과) 안정도 완화: 전쟁 피로·전시 페널티 감소, 점령 성과 보너스 (on:false로 끄기)
 export const CONTAIN = { on: true, at: 0.15 }; // 패권 견제: 영향권이 at를 넘으면 세계가 경계 (on:false로 끄기)
 export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
 function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
@@ -197,7 +198,7 @@ function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 �
   for (let t = 0; t < N; t++) {
     const o = G.terr[t]; if (o === t || !playable(t) || !G.cs[o].alive) continue; const O = G.cs[o];
     if (atWar(G, o, t) || (G.F || []).some(f => f.tid === t)) continue;
-    const p = DYN.base + Math.max(0, (55 - O.stab) / 55) * DYN.unrest; if (rnd(G) >= p) continue;
+    const p = (DYN.base + Math.max(0, (55 - O.stab) / 55) * DYN.unrest) * (LONGSTAB.on && G.endDay > 365 * 20 ? LONGSTAB.revoltMul : 1); if (rnd(G) >= p) continue;
     const T = G.cs[t]; G.terr[t] = t; const pop = Math.min(O.pop * 0.5, DATA[t].pop * (sc.popMult || 1)); const gdp = O.pop > 0 ? O.gdp * pop / O.pop : 0;
     O.pop -= pop; O.gdp -= gdp * 0.95; O.stab -= 3;
     if (!T.alive) { T.alive = true; T.pop = pop; T.gdp = gdp; T.treasury = T.R0 * 2; T.stab = 55; T.al = []; T.nap = []; T.trade = []; T.pts = 0; T.target = 0; } else { T.pop += pop; T.gdp += gdp; }
@@ -512,9 +513,9 @@ function monthly(G) {
     if (mine.length === 0 && cs.target > 0.8) { spawn(G, i, 'inf', Math.min(cs.target, 3)); cs.pts += Math.min(cs.target, 3); }
     else if (ratio !== 1) for (const u of mine) { const n = u.sz * ratio; cs.pts += n - u.sz; u.sz = n; }
     // 안정도
-    const socT = (b.soc - 0.5) * 80 + 55 - (cs.tax - 0.2) * 100 - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 8 : 0) - cs.fat * 20;
+    const socT = (b.soc - 0.5) * 80 + 55 - (cs.tax - 0.2) * 100 - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? (LONGSTAB.on && G.endDay > 365 * 20 ? LONGSTAB.warPen : 8) : 0) - cs.fat * (LONGSTAB.on && G.endDay > 365 * 20 ? LONGSTAB.fatK : 20) + (LONGSTAB.on && G.endDay > 365 * 20 ? Math.min(LONGSTAB.occMax, Math.log1p(cs.capt || 0) * LONGSTAB.occK) : 0);
     cs.stab += (socT - cs.stab) * 0.08; cs.stab = Math.max(0, Math.min(100, cs.stab));
-    cs.fat = Math.max(0, cs.fat + (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.02 : -0.03));
+    cs.fat = Math.max(0, cs.fat + (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.02 : -0.03)); if (LONGSTAB.on && G.endDay > 365 * 20) cs.fat = Math.min(LONGSTAB.fatCap, cs.fat); // 장기전: 전쟁 피로 상한
     if (cs.stab < 8 && rnd(G) < 0.1) { cs.gdp *= 0.97; note(G, `${cs.name}에서 대규모 소요가 발생했다.`, 'event'); cs.stab += 14; }
     if (!isP || G.deleg === 'full' || G.deleg === 'auto') aiEconomy(G, i);
   }
