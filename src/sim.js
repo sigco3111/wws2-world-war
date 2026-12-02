@@ -189,6 +189,7 @@ export const PERS = { agg: { ko: '침략형', war: 1.6, dip: 0.7 }, def: { ko: '
 export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'agg' : a < 0.28 ? 'def' : 'mer'; return PERS[k]; };
 
 export const EVO = { on: true, minRk0: 50, rank: [110, 70, 35, 15], ko: ['개발도상', '산업화', '신흥국', '지역 강국', '강대국'], rd: 0.2, indFloor: 0.1, nukeAt: 2, nukes: [0, 0, 1, 2, 3], deter: 0.35 }; // 약소국→강대국 진화 단계 (on:false로 끄기)
+export const TRIBUTE = { on: true, k: 0.3 }; // 속국 공물·병력 흡수: 속국 월 수입의 k를 종주국 국고로, 속국 부대 일부를 종주국 군사력(pts)으로 (on:false로 끄기)
 export const CONTAIN = { on: true, at: 0.15 }; // 패권 견제: 영향권이 at를 넘으면 세계가 경계 (on:false로 끄기)
 export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
 function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
@@ -490,6 +491,7 @@ function monthly(G) {
   secession(G); vassalCheck(G); if (G.player != null && G.deleg === 'auto' && G.stance !== 'peace' && (G.stance === 'total' || G.stance === 'war' || G.stance === 'bal')) autoProtect(G, G.player);
   for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.98 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
   if (CONTAIN.on) { let top = -1, ts = 0; for (let i = 0; i < N; i++) if (G.cs[i].alive) { const f = influence(G, i); if (f > ts) { ts = f; top = i; } } if (top >= 0 && ts > CONTAIN.at) { const sev = Math.min(3, (ts - CONTAIN.at) / 0.1 + 1); for (let i = 0; i < N; i++) { if (i === top || !G.cs[i].alive || isAllied(G, i, top) || (G.vas && G.vas[i] === top)) continue; addRel(G, i, top, -1.5 * sev); } if (G.day % 90 === 0 && !G.contNote) { G.contNote = 1; note(G, `${G.cs[top].name}의 영향권이 ${Math.round(ts * 100)}%에 이르자 세계가 견제에 나섰다.`, 'dipl'); } if (ts <= CONTAIN.at + 0.02) G.contNote = 0; } }
+  if (TRIBUTE.on && G.vas) for (const v in G.vas) { const o = G.vas[v], V = G.cs[v], O = G.cs[o]; if (!V || !O || !V.alive || !O.alive) continue; O.treasury += V.R0 * TRIBUTE.k; O.pts += V.pts * 0.02 * TRIBUTE.k; }
   const sc = SCEN[G.scenario];
   const warCount = G.W.length;
   for (let i = 0; i < N; i++) {
