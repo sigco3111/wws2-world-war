@@ -362,6 +362,12 @@ export function pickAutoTarget(G, i) { // 공략국 미지정: 가장 유망한 
 export const NOVICE = { on: true, grace: 20 }; // 입문 보호: 유예 년수 (on:false로 끄기)
 export const WEAKFIRST = { on: true, untilStage: 3 }; // 약소국 육성 우선 (on:false로 끄기)
 export const RETREAT = { on: true, hp: 25 }; // 플레이어 부대 자동 후퇴 (on:false로 끄기)
+export const PEACEK = { on: true, minDay: 180, cd: 150, lose: 0.5, ex: 0.5 }; // 플레이어가 공격한 전쟁: AI의 휴전 제안은 180일 이후, 상대가 정말 열세일 때만, 150일 간격 (on:false로 끄기)
+function peaceWant(G, w, i, myp, th, dur, cs) {
+  const target = w.atk === G.player && G.player != null && (w.D.includes(i) || w.A.includes(i)) && i !== G.player;
+  if (PEACEK.on && target) return dur > PEACEK.minDay && (myp < th * PEACEK.lose || w.ex > PEACEK.ex) && G.day - (w.offerDay ?? -9999) >= PEACEK.cd;
+  return dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02);
+}
 export const AUTOECON = { on: true, max: 0.4 }; // 강한 위임의 자동 투자·금리 (on:false로 끄기)
 export const AUTOREACH = { on: true }; // 위임 AI 시야 확장 (on:false로 끄기)
 export const tgtOf = G => { const T = G.tgt; return T != null && G.cs[T] && G.cs[T].alive ? T : (G.autoT != null && G.cs[G.autoT] && G.cs[G.autoT].alive ? G.autoT : null); };
@@ -543,7 +549,7 @@ function monthly(G) {
   for (let i = 0; i < N; i++) {
     const autoP = i === G.player && G.deleg === 'auto'; const cs = G.cs[i]; if (!cs.alive || (i === G.player && !autoP)) continue;
     // 평화 제안
-    for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (!(autoP && G.stance === 'total') && dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
+    for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (!(autoP && G.stance === 'total') && peaceWant(G, w, i, myp, th, dur, cs)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { w.offerDay = G.day; G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
     // 동맹/조약
     if (rnd(G) < (autoP && G.stance === 'peace' ? 0.09 : 0.03 * persOf(G, i).dip)) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
     if (autoP && rnd(G) < 0.05 * ({ peace: 3, bal: 1, war: 0.3, total: 0 }[G.stance || 'bal'])) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && x !== i && !atWar(G, i, x) && rel(G, i, x) < 40); if (cand.length) { const x = cand.sort((p, q) => rel(G, i, p) - rel(G, i, q))[0]; for (const k of ['summit', 'culture', 'envoy']) { if (cs.treasury > cs.R0 * 4 && improve(G, i, x, k).ok) break; } } }
