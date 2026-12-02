@@ -187,6 +187,7 @@ export function protect(G, a, b) {
 }
 export const PERS = { agg: { ko: '침략형', war: 1.6, dip: 0.7 }, def: { ko: '방어형', war: 0.4, dip: 1.3 }, mer: { ko: '상인형', war: 0.7, dip: 2 } }; // 나라 성향: 선전포고 배율, 외교 활발도
 export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'agg' : a < 0.28 ? 'def' : 'mer'; return PERS[k]; };
+export const GUER = 0; // 0.4로 켜면 난이도 보정이 무너짐(칠레 3/5→0/5)
 export const CONTAIN = { on: true, at: 0.15 }; // 패권 견제: 영향권이 at를 넘으면 세계가 경계 (on:false로 끄기)
 export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
 function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
@@ -214,7 +215,7 @@ function econStep(G, i, cs, isP) { // 월별: 투자 효과(수확체감·지연
   cs.ig = cs.ig * 0.9 + raw * 0.1; // 6~24개월 지연
   const rate = Math.max(ECON.rateMin, Math.min(ECON.rateMax, cs.rate)); const rateMul = Math.max(0.6, Math.min(1.3, 1 + (0.06 - rate) * 3));
   const annual = cs.ig * 12; const target = 0.02 + Math.max(0, 0.07 - rate) * 1.5 + Math.max(0, annual - 0.08) * 0.6; cs.infl += (target - cs.infl) * 0.08;
-  let add = cs.ig * rateMul; const over = Math.max(0, cs.infl - 0.06); add -= over * 0.05; if (over > 0.1) cs.stab -= 0.15;
+  let add = cs.ig * rateMul * (rel < 1.3 ? 0.35 + 0.65 * (rel - 1) / 0.3 : 1); // 선진국 수준에서는 투자 효과가 크게 줄어듦 (성장 폭주 방지) const over = Math.max(0, cs.infl - 0.06); add -= over * 0.05; if (over > 0.1) cs.stab -= 0.15;
   if (cs.debt > 0) { const interest = cs.debt * (rate + 0.02) / 12; cs.treasury -= interest; if (cs.debt > cs.gdp * 0.9 && rnd(G) < 0.1) { cs.gdp *= 0.9; cs.stab -= 15; cs.debt *= 0.5; note(G, `${cs.name}에서 부채 위기가 터졌다. 긴축과 경기 침체가 이어진다.`, 'event'); } }
   return { mul: rateMul > 1 ? 1 + (rateMul - 1) * 0.5 : rateMul, add };
 }
@@ -403,7 +404,7 @@ function fronts(G) {
     }
     // 수비대·지형·요새
     const gar = 0.9 + 1.8 * Math.sqrt(DATA[tid].pop / 1e6) * (0.5 + G.cs[def].stab / 200); D += gar + power(G, def) * 0.22 * (G.player != null && def !== G.player ? DIFF_MUL[G.diff] || 1 : 1); const fort = 1.25 + (G.cs[def].tech[0]) * 0.03;
-    const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort;
+    const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort; if (GUER > 0 && A > D * 1.5) D *= 1 + GUER * Math.min(1, (A / D - 1.5) / 3); // 비대칭 방어: 압도적 열세인 쪽의 게릴라·소모전 (GUER=0으로 끄기)
     f.A = A; f.D = D;
     if (A <= 0) { f.prog = Math.max(0, f.prog - 0.03); if (f.prog <= 0 && !G.U.some(u => u.ord && u.ord.tid === tid && u.ord.k === 'attack')) G.F.splice(G.F.indexOf(f), 1); continue; }
     const r = A / (A + D); const sup = 1;
