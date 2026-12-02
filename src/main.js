@@ -444,7 +444,7 @@ function act(a, v) {
     case 'copylink': copyLink(); break; case 'records': recordsModal(); break; case 'credits': creditsModal(); break;
     case 'toselect': toSelect(); break; case 'keep': closeModal(); break;
     case 'speed': setSpeed(+v); break;
-    case 'tab': { const k0 = cam.k, tx = cam.x + (ins.l - ins.r) / (2 * k0), ty = cam.y + (ins.t - ins.b) / (2 * k0); S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); setInsets(); if (S.tab === 'world') viewWorld(0.8); else goView(tx, ty, k0, 0.35); break; }
+    case 'tab': { const k0 = cam.k, tx = cam.x + (ins.l - ins.r) / (2 * k0), ty = cam.y + (ins.t - ins.b) / (2 * k0); S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); setInsets(); goView(tx, ty, k0, 0.35); break; }
     case 'stance': g.stance = v; setAggr(g); renderPop(); toast(`AI 성향: ${Sim.STANCE[v].ko}`, 'ok'); break;
     case 'lens': S.lens = v; S.lv = null; renderPop(); break;
     case 'wmore': S.wall = !S.wall; renderPop(); break;
