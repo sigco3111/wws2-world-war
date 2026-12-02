@@ -175,14 +175,14 @@ export function canDeclare(G, a, b) {
   if (atWar(G, a, b)) return '이미 교전 중'; if (isAllied(G, a, b)) return '동맹국'; if (inTruce(G, a, b)) return '휴전 중';
   return null;
 }
-export const neutral = (G, a, x) => napActive(G, a, x) || rel(G, a, x) >= 30;
+export const neutral = (G, a, x) => napActive(G, a, x) || rel(G, a, x) >= 20;
 export function warPreview(G, a, d) { const D = G.cs[d]; const all = D.al.filter(x => G.cs[x].alive && x !== a && !isAllied(G, a, x)); const al = all.filter(x => !neutral(G, a, x)), neu = all.filter(x => neutral(G, a, x)); const pw = al.reduce((s, x) => s + power(G, x), 0); return { neu, allies: al, allyPow: pw, foe: power(G, d), mine: power(G, a), myAllies: G.cs[a].al.filter(x => G.cs[x].alive && x !== d && !isAllied(G, d, x)) }; }
 export function declareWar(G, a, d, silent) { // a, d: 나라(소유자) id
   const A = G.cs[a], D = G.cs[d]; const brk = napActive(G, a, d);
   if (brk) { A.nap = A.nap.filter(n => n.id !== d); D.nap = D.nap.filter(n => n.id !== a); for (let i = 0; i < N; i++) if (G.cs[i].alive && i !== a) addRel(G, a, i, -6); A.stab -= 6; }
   const w = { id: G.wid++, A: [a], D: [d], start: G.day, atk: a, def: d, ex: 0, init: [] };
   // 동맹 참전
-  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && rnd(G) < (neutral(G, a, x) ? 0.2 : 0.8) && !atWar(G, x, a)) { w.D.push(x); }
+  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && rnd(G) < (neutral(G, a, x) ? 0.2 : 0.6) && !atWar(G, x, a)) { w.D.push(x); }
   for (const x of A.al) if (G.cs[x].alive && x !== d && !w.D.includes(x) && !isAllied(G, d, x) && rnd(G) < (silent ? 0.9 : 0.18) && rel(G, x, d) < 15 && !atWar(G, x, d)) { w.A.push(x); }
   G.W.push(w); G.stats.wars++;
   for (const x of w.D) for (const y of w.A) addRel(G, x, y, -25);
@@ -239,7 +239,7 @@ export const TIMING_KO = { good: '적기', normal: '보통', risk: '위험', war
 export function timing(G, a, d) { // 침공 적기 판정
   if (atWar(G, a, d)) return { level: 'war', ratio: 0, why: ['이미 교전 중'] };
   const w = warPreview(G, a, d); const A = G.cs[a], D = G.cs[d]; const why = [];
-  const foe = w.foe + w.allyPow * 0.8 + w.neu.reduce((s, x) => s + power(G, x), 0) * 0.2;
+  const foe = w.foe + w.allyPow * 0.6 + w.neu.reduce((s, x) => s + power(G, x), 0) * 0.2;
   let r = w.mine / Math.max(0.5, foe);
   if (D.stab < 50) { r *= 1 + (50 - D.stab) / 200; why.push(`공략국 안정도 ${Math.round(D.stab)}`); }
   if (warsOf(G, d).length) { r *= 1.25; why.push('공략국이 다른 나라와 교전 중'); }
