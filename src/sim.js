@@ -185,6 +185,8 @@ export function protect(G, a, b) {
   if (!G.cs[a].al.includes(b)) G.cs[a].al.push(b); if (!G.cs[b].al.includes(a)) G.cs[b].al.push(a); addRel(G, a, b, 15);
   note(G, `${iga(G.cs[b].name)} ${G.cs[a].name}의 보호령이 되었다.`, 'dipl'); return { ok: true, msg: `${G.cs[b].name}을 보호령으로 편입했다.` };
 }
+export const PERS = { agg: { ko: '침략형', war: 1.6, dip: 0.7 }, def: { ko: '방어형', war: 0.4, dip: 1.3 }, mer: { ko: '상인형', war: 0.7, dip: 2 } }; // 나라 성향: 선전포고 배율, 외교 활발도
+export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'agg' : a < 0.28 ? 'def' : 'mer'; return PERS[k]; };
 export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
 function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
   if (!DYN.revolt) return; const sc = SCEN[G.scenario];
@@ -486,12 +488,12 @@ function monthly(G) {
     // 평화 제안
     for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (!(autoP && G.stance === 'total') && dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
     // 동맹/조약
-    if (rnd(G) < (autoP && G.stance === 'peace' ? 0.09 : 0.03)) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
+    if (rnd(G) < (autoP && G.stance === 'peace' ? 0.09 : 0.03 * persOf(G, i).dip)) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
     if (autoP && rnd(G) < 0.05 * ({ peace: 3, bal: 1, war: 0.3, total: 0 }[G.stance || 'bal'])) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && x !== i && !atWar(G, i, x) && rel(G, i, x) < 40); if (cand.length) { const x = cand.sort((p, q) => rel(G, i, p) - rel(G, i, q))[0]; for (const k of ['summit', 'culture', 'envoy']) { if (cs.treasury > cs.R0 * 4 && improve(G, i, x, k).ok) break; } } }
     if (autoP) aiTarget(G, i);
     if (rnd(G) < 0.04) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.trade.includes(x) && x !== G.player && rel(G, i, x) > 5 && !atWar(G, i, x)); if (cand.length) propose(G, 'trade', i, cand[(rnd(G) * cand.length) | 0]); }
     // 선전포고
-    if (G.W.length < capW && !warsOf(G, i).length && !autoP && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1) * DYN.warMul) {
+    if (G.W.length < capW && !warsOf(G, i).length && !autoP && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1) * DYN.warMul * persOf(G, i).war) {
       const my = power(G, i); const cand = [];
       for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = (autoP ? timing(G, i, o).ratio * 0.3 : my / th) + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (cs.stab > (G.stance === 'total' ? 20 : 55) && timing(G, i, o).ratio >= ({ bal: 3.2, war: 2.8, total: 2.4 }[G.stance || 'bal'] || 99)) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
       if (cand.length) { cand.sort((a, b) => b[1] - a[1]); declareWar(G, i, cand[0][0]); }
