@@ -197,7 +197,7 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- 토스트 ----------
-function toast(txt, kind = '') { S.toasts.push({ txt, kind, t: performance.now() }); if (S.toasts.length > 5) S.toasts.shift(); renderToasts(); }
+function toast(txt, kind = '') { S.toasts.push({ txt, kind, t: performance.now() }); while (S.toasts.length > (S.mobile ? 3 : 5)) S.toasts.shift(); renderToasts(); }
 function renderToasts() { const el = $('#toasts'); if (!el) return; const now = performance.now(); S.toasts = S.toasts.filter(t => now - t.t < 7000); el.innerHTML = S.toasts.map(t => `<div class="toast ${t.kind}">${esc(t.txt)}</div>`).join(''); }
 
 // ---------- 모달 ----------
@@ -393,13 +393,13 @@ function act(a, v) {
     case 'unit': { S.unit = +v; S.card = null; const u = g.U.find(x => x.id === S.unit); if (u) goView(...unitPos(u), Math.max(cam.k, fitK * 4), 1); if (S.mobile) { S.tab = null; renderPop(); } renderCard(); break; }
     case 'focus': { const u = g.U.find(x => x.id === +v); if (u) goView(...unitPos(u), Math.max(cam.k, fitK * 5), 0.8); break; }
     case 'desel': S.unit = null; S.card = null; renderCard(); break;
-    case 'ctry': S.card = { o: +v, t: +v }; renderCard(); if (S.mobile) { S.tab = null; renderPop(); } viewTerr(+v); break;
+    case 'ctry': S.unit = null; S.card = { o: +v, t: +v }; renderCard(); if (S.mobile) { S.tab = null; renderPop(); } viewTerr(+v); break;
     case 'goto': { const t = +v; if (S.tab === 'rec') { S.card = { o: g.terr[t], t }; renderCard(); } viewTerr(t); break; }
     case 'rsel': Sim.researchSel(g, p, +v); renderPop(); break;
     case 'takeover': takeover(+v); break;
     case 'declare': { const o = +v; if (confirm(`${g.cs[o].name}에 선전포고하시겠습니까?`)) { Sim.declareWar(g, p, o); toast(`${g.cs[o].name}에 선전포고했다.`, 'bad'); renderCard(); renderSide(); } break; }
     case 'prop': { const [k, o] = v.split(':'); const r = Sim.propose(g, k, p, +o); toast(r.msg, r.ok ? 'ok' : 'bad'); renderCard(); break; }
-    case 'aid': { const o = +v, amt = Math.max(100, Math.round(g.cs[p].treasury * 0.05)); if (Sim.aid(g, p, o, amt)) toast(`${g.cs[o].name}에 ${fmtM(amt)}을 지원했다.`, 'ok'); else toast('국고가 부족하다.', 'bad'); renderCard(); renderTop(); break; }
+    case 'aid': { const o = +v, amt = Math.max(100, Math.round(g.cs[p].treasury * 0.05)); if (Sim.aid(g, p, o, amt)) toast(`${g.cs[o].name}에 ${fmtM(amt)}를 지원했다.`, 'ok'); else toast('국고가 부족하다.', 'bad'); renderCard(); renderTop(); break; }
     case 'sanc': { const o = +v; if (g.sanc.some(s => s[0] === p && s[1] === o)) Sim.liftSanction(g, p, o); else Sim.sanction(g, p, o); renderCard(); break; }
     case 'peace1': case 'ceasefire': { const w = a === 'ceasefire' ? g.W.find(x => x.id === +v) : g.W.find(x => (x.A.includes(p) && x.D.includes(+v)) || (x.D.includes(p) && x.A.includes(+v))); if (!w) break; const foe = w.A.includes(p) ? w.D[0] : w.A[0]; const s = Sim.ceasefireVerdict(g, w, foe); if (s > 0.3 || w.ex > 0.4) { Sim.peace(g, w); toast('휴전이 성립했다.', 'ok'); } else toast(`${g.cs[foe].name}이(가) 휴전을 거부했다. (가능성 ${Sim.verdict(s)})`, 'bad'); renderPop(); renderCard(); renderSide(); break; }
     case 'nuke': { if (confirm('핵 공격은 되돌릴 수 없고 세계의 관계를 크게 해칩니다. 실행하시겠습니까?')) { const m = Sim.nuke(g, p, +v); if (m) toast(m, 'bad'); renderCard(); } break; }
