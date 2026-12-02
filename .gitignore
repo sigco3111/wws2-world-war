@@ -4,3 +4,8 @@ shots*
 frames*
 *.mp4
 .DS_Store
+shots/
+old/
+t*.mjs
+shoot*.mjs
+video*.mjs

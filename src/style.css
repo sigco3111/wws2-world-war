@@ -77,9 +77,9 @@ input[type=search]:focus{border-color:var(--br)}
 .sw{width:34px;height:16px;border:1px solid var(--line2);position:relative;flex:none;cursor:pointer}.sw:after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;background:var(--dim)}
 .sw.on{border-color:var(--br)}.sw.on:after{left:20px;background:var(--br)}
 .w60{width:90px;flex:none}
-#unit{position:absolute;left:10px;bottom:44px;width:266px;padding:12px}
-#unit .h{display:flex;gap:12px;align-items:center;margin-bottom:10px}
-#unit .m{display:grid;grid-template-columns:42px 1fr 28px;gap:6px 8px;align-items:center;margin-bottom:10px}
+#card{position:absolute;left:10px;bottom:44px;width:266px;padding:12px}
+#card .h{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+#card .m{display:grid;grid-template-columns:42px 1fr 28px;gap:6px 8px;align-items:center;margin-bottom:10px}
 .seg{display:flex}.seg button{flex:1;margin-left:-1px}.seg button:first-child{margin:0}.seg button.on{z-index:1;position:relative}
 #legend{position:absolute;right:10px;bottom:44px;padding:7px 10px;display:flex;gap:12px;color:var(--dim);font-size:12px}
 #legend i{display:inline-block;width:8px;height:8px;margin-right:5px;border:1px solid #3a4148}
@@ -114,8 +114,39 @@ input[type=search]:focus{border-color:var(--br)}
  #tabs button .ic{width:16px;height:16px}
  #pop{left:0;right:0;transform:none;bottom:54px;width:auto;max-height:55%;border-left:0;border-right:0}
  #pop:before{content:"";display:block;width:36px;height:3px;background:var(--line2);margin:7px auto 0}
- #unit{left:0;right:0;width:auto;bottom:54px;border-left:0;border-right:0;border-bottom:0}
+ #card{left:0;right:0;width:auto;bottom:54px;border-left:0;border-right:0;border-bottom:0}
  #legend,#chron.d{display:none}
  #banner{top:80px;width:calc(100% - 20px);text-align:center}
  #cap h2{font-size:22px}#cap p{font-size:12px}
 }
+
+/* v2 */
+#modal{position:absolute;inset:0;background:rgba(2,3,4,.6);display:flex;align-items:center;justify-content:center;z-index:50;pointer-events:auto}
+.mbox{width:min(460px,calc(100% - 20px));max-height:calc(100% - 30px);display:flex;flex-direction:column}
+.mbody{overflow:auto;padding:12px 14px 14px}
+.mbody .lbl{margin:10px 0 6px}.mbody .lbl:first-child{margin-top:0}
+.sm{font-size:12px}.mbody p{margin:6px 0}
+.seg{display:flex}.seg button{flex:1;margin-left:-1px;padding:0 6px}.seg button:first-child{margin:0}.seg button.on{z-index:1;position:relative}
+.btns2{display:flex;gap:8px;margin-top:14px}.btns2 button{flex:1;height:34px}
+.btns3{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.btns3 button{height:28px;flex:1 1 auto}.btns3.col{flex-direction:column}.btns3.col button{height:36px;white-space:normal}
+.seedrow{display:flex;gap:6px}.seedrow input{flex:1}
+#toasts{position:absolute;left:50%;transform:translateX(-50%);top:44px;align-items:center;width:340px;display:flex;flex-direction:column;gap:4px;pointer-events:none;max-width:340px;z-index:5}
+.toast{background:rgba(8,10,12,.95);border:1px solid var(--line2);border-left:2px solid var(--br);padding:6px 10px;font-size:12px}
+.toast.bad{border-left-color:var(--host)}.toast.ok{border-left-color:var(--ally)}
+.ti{width:18px;height:18px;vertical-align:-4px}.ti.lg{width:34px;height:34px}
+.w40{width:44px;text-align:right}.w30{width:22px;color:var(--dim)}
+.pr.sel{box-shadow:inset 2px 0 var(--br);background:#0d1114}.pr.lock{opacity:.5}
+.pr input[type=range]{accent-color:#b8964f;width:130px}
+#card .kv{display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid var(--line)}
+#card{max-height:55%;overflow:auto;width:290px}
+.cr p{margin:0 0 9px;line-height:1.5}
+input[type=search]{-webkit-user-select:text;user-select:text}
+#sel-card .rest .btns{margin-top:12px}
+@media(max-width:760px){
+ #toasts{top:84px;width:calc(100% - 12px)}
+ #card{left:0;right:0;width:auto;bottom:56px;max-height:46%}
+ .mbox{max-height:calc(100% - 20px)}
+ #sel-card .btns button{padding:0 6px}
+ #pop{bottom:56px}
+}
+@media(max-width:760px){#chron{display:none}#top .l{display:none}#top .kv:nth-of-type(n+3){display:none}#top b.ser{max-width:84px;overflow:hidden;text-overflow:ellipsis}#top .sp button{padding:0 6px;min-width:30px}#top{gap:6px}}
