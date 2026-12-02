@@ -182,7 +182,7 @@ function click(sx, sy) {
   if (S.screen === 'select') { const i = pick(sx, sy); if (i != null && Sim.playable(i)) { S.sel = i; renderSelect(); scrollSel(); } return; }
   if (S.screen !== 'play') return; const g = G();
   const u = pickUnit(sx, sy);
-  if (u) { if (u.o === mine()) { S.unit = u.id; S.card = null; } else if (S.unit && statusOf(u.o) === 'hostile') { const tt = pick(sx, sy); orderTo(tt != null ? tt : u.h); return; } else { S.unit = null; S.card = { o: u.o, t: u.h }; } renderCard(); return; }
+  if (u) { if (u.o === mine()) { S.unit = u.id; S.card = null; } else if (S.unit) { const tt = pick(sx, sy); orderTo(tt != null ? tt : u.h); return; } else { S.unit = null; S.card = { o: u.o, t: u.h }; } renderCard(); return; }
   const t = pick(sx, sy); if (t == null) { S.unit = null; S.card = null; renderCard(); return; }
   if (S.unit != null && mine() != null) { orderTo(t); return; }
   S.card = { o: g.terr[t], t }; renderCard();
@@ -443,5 +443,5 @@ function scanEvents() {
   if (S.spectate && focus != null && performance.now() - S.roamT > 5000) { S.roamT = performance.now(); viewTerr(focus, 1.6); }
 }
 window.addEventListener('resize', resize);
-window.__W2 = { S, Sim, cam, act: (a, v) => act(a, v), startGame, toSelect, goView, viewTerr, get G() { return S.G; }, paths };
+window.__W2 = { get UPOS() { return UPOS; }, S, Sim, cam, act: (a, v) => act(a, v), startGame, toSelect, goView, viewTerr, get G() { return S.G; }, paths };
 readHash(); resize(); renderSelect(); requestAnimationFrame(loop);

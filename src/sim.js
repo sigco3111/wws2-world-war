@@ -220,7 +220,7 @@ function moveUnits(G) {
         const d = Math.hypot(tx - u.x, ty - u.y); if (d <= T.range * 0.7) { u.arrived = true; continue; }
       }
       const d = Math.hypot(tx - u.x, ty - u.y); const sp = T.spd * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.04) * (u.hp < 40 ? 0.6 : 1);
-      if (d <= sp) { u.x = tx; u.y = ty; u.arrived = true; if (u.ord.k === 'move') { u.at = u.ord.tid; if (u.ord.tid === u.h) u.ord = null; else u.ord = null; } } else { u.x += (tx - u.x) / d * sp; u.y += (ty - u.y) / d * sp; u.arrived = false; }
+      if (d <= sp) { u.x = tx; u.y = ty; u.arrived = true; if (u.ord.k === 'move') { u.at = u.ord.tid; u.hx = u.x; u.hy = u.y; u.ord = null; } } else { u.x += (tx - u.x) / d * sp; u.y += (ty - u.y) / d * sp; u.arrived = false; }
     } else { // 대기 중: 원위치 회복
       const d = Math.hypot(u.hx - u.x, u.hy - u.y); if (d > 1) { const sp = T.spd; if (d <= sp) { u.x = u.hx; u.y = u.hy; } else { u.x += (u.hx - u.x) / d * sp; u.y += (u.hy - u.y) / d * sp; } } else if (u.hp < 100) u.hp = Math.min(100, u.hp + 1.2);
       u.arrived = false;
