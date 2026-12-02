@@ -238,7 +238,7 @@ function setupModal(spectate) {
   modal(`<div class="ph"><span class="ser">${spectate ? '관전 설정' : esc(c.ko) + ' · 게임 설정'}</span><button data-a="close">닫기</button></div><div class="mbody">
   <div class="lbl">시나리오</div><div class="seg" id="s-sc">${Object.values(SCEN).map(s => `<button data-a="scen" data-v="${s.id}" class="${S.scen === s.id ? 'on' : ''}">${s.ko}</button>`).join('')}</div><p class="dim sm">${esc(sc.desc)}</p>
   ${spectate ? '' : `<div class="lbl">난이도</div><div class="seg">${DIFF.map((d, i) => `<button data-a="diff" data-v="${i}" class="${S.diff === i ? 'on' : ''}">${d}</button>`).join('')}</div>
-  ${S.diff === 0 ? `<p class="dim sm"><b class="br">입문 추천</b> 처음 몇 년은 선전포고를 미루세요. 예산에서 군비를 올리고 국고를 부대 모집에 쓰면 순위가 오릅니다. 안정도가 45 아래면 복지를 올리세요. 목표는 시작 순위의 85%입니다.</p>` : ''}<div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (영토 25% 또는 순위 목표)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (영토 50% 또는 1위)</button></div>`}
+  ${S.diff === 0 ? `<p class="dim sm"><b class="br">입문 추천</b> 처음 몇 년은 선전포고를 미루세요. 예산에서 군비를 올리고 국고를 부대 모집에 쓰면 순위가 오릅니다. 안정도가 45 아래면 복지를 올리세요. 목표는 시작 순위의 85%입니다.</p>` : ''}<div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (영토 25% 또는 순위 목표)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (난이도별 영토·순위 목표)</button></div>`}
   <div class="lbl">시드 <span class="dim">같은 시드는 같은 전개로 시작합니다</span></div><div class="seedrow"><input id="seed" type="search" value="${esc(S.seed)}" maxlength="24"><button data-a="reseed">새 시드</button></div>
   <div class="btns2"><button class="pri" data-a="${spectate ? 'startwatch' : 'start'}">${spectate ? '관전 시작' : '시작'}</button><button data-a="copylink">시드 링크 복사</button></div></div>`);
   $('#seed').addEventListener('input', e => { S.seed = e.target.value.trim() || S.seed; });
@@ -512,7 +512,7 @@ function loop(ts) {
 function setAggr(g) { if (g.player != null) g.cs[g.player].aggr = g.deleg === 'auto' ? Sim.stOf(g).aggr : 0; }
 function fullAuto(g) {
   if ((g.deleg !== 'full' && g.deleg !== 'auto') || g.player == null) return; const strong = g.deleg === 'auto'; const p = g.player, c = g.cs[p];
-  if (g.pend) { const pd = g.pend; const rej = pd.k === 'peace' && g.deleg === 'auto' && g.stance === 'total'; Sim.resolveEvent(g, rej ? 'b' : 'a'); toast(pd.k === 'peace' ? (rej ? '위임: 총력전 성향으로 휴전 제안을 거절했다.' : '위임: 휴전 제안을 수락했다.') : '위임: 이벤트에 첫 번째 선택지를 골랐다.', ''); }
+  if (g.pend) { const pd = g.pend; const rej = g.deleg === 'auto' && Sim.rejectPeace(g, pd); Sim.resolveEvent(g, rej ? 'b' : 'a'); toast(pd.k === 'peace' ? (rej ? '위임: 총력전 성향으로 휴전 제안을 거절했다(전력이 대등 이상일 때만).' : '위임: 휴전 제안을 수락했다.') : '위임: 이벤트에 첫 번째 선택지를 골랐다.', ''); }
   if (g.day % 30 === 0) { let bi = 0; for (let i = 1; i < 4; i++) if (c.tech[i] < c.tech[bi]) bi = i; if (c.tech[c.rsel] >= 5 || c.tech[bi] + 1 < c.tech[c.rsel]) Sim.researchSel(g, p, bi); }
   if (g.day % 20 === 0 && (g.W.some(w => w.A.includes(p) || w.D.includes(p)) ? c.treasury > c.R0 * 10 : strong && c.treasury > c.R0 * 16)) { const r = Sim.recruit(g, p, 'inf', 1); if (r.ok) toast('위임: 보병 부대를 편성했다.', 'ok'); }
 }
