@@ -60,7 +60,7 @@ export function newGame(opt) {
   // 시나리오 초기 전쟁
   for (const [a, d] of sc.wars || []) { const A = BY_I2[a], D = BY_I2[d]; if (A != null && D != null) declareWar(G, A, D, true); }
   if (opt.player != null) { const p = G.cs[opt.player]; p.aggr = 0; p.R0 *= [2.5, 1.12, 0.95, 0.82][G.diff] || 1; }
-  G.endDay = Math.round(sc.years * 365); if (opt.long) { G.long = true; G.endDay = 365 * 80; }
+  G.endDay = Math.round(sc.years * 365); if (opt.challenge && CHALLENGE.years) G.endDay = Math.round(365 * CHALLENGE.years); if (opt.long) { G.long = true; G.endDay = 365 * 80; }
   if (opt.player != null) { G.rank0 = rankOf(G, opt.player); G.area0 = areaShare(G, opt.player); }
   note(G, `${sc.ko} 시나리오가 시작됐다.`, 'sys');
   return G;
@@ -607,7 +607,7 @@ function checkEnd(G) {
 export function endGame(G, kind) { if (G.over) return; G.over = { kind, day: G.day, score: G.player != null ? score(G, G.player) : 0, area: G.player != null ? areaShare(G, G.player) : 0 }; note(G, kind === 'defeat' ? '패배했다.' : kind === 'collapse' ? '정부가 붕괴했다.' : kind === 'time' ? '시나리오 기간이 끝났다.' : kind === 'rank' ? '순위 목표를 달성했다!' : kind === 'nuclear' ? '핵전쟁으로 문명이 무너졌다.' : '승리했다!', 'end'); }
 
 export const rankOf = (G, o) => ranking(G).findIndex(x => x[0] === o) + 1;
-export const CHALLENGE = { flat: 0.5, useRank: false, useWorld: false, world: [0.008, 0.015, 0.15, 0.25], k: [1.4, 2, 1.2, 2], area: [0.08, 0.15, 0.3, 0.5], f: [0.8, 0.45, 0.3, 0], floor: [0, 0.0035, 0, 0] }; // 난이도별 도전 목표(입문·보통·어려움·극한). 되돌리려면 area를 0.5, f를 0으로
+export const CHALLENGE = { flat: 0.5, years: 40, useRank: false, useWorld: false, world: [0.008, 0.015, 0.15, 0.25], k: [1.4, 2, 1.2, 2], area: [0.08, 0.15, 0.3, 0.5], f: [0.8, 0.45, 0.3, 0], floor: [0, 0.0035, 0, 0] }; // 난이도별 도전 목표(입문·보통·어려움·극한). 되돌리려면 area를 0.5, f를 0으로
 export const goalArea = G => G.challenge ? (CHALLENGE.flat ? CHALLENGE.flat : CHALLENGE.useRank ? CHALLENGE.area[G.diff] ?? 0.5 : CHALLENGE.useWorld ? CHALLENGE.world[G.diff] ?? 0.2 : Math.min(0.5, Math.max((CHALLENGE.floor && CHALLENGE.floor[G.diff]) || 0, (G.area0 || 0.001) * (CHALLENGE.k[G.diff] ?? 2)))) : 0.25;
 export const goalRank = G => G.challenge ? ((G.rank0 || 99) <= 4 ? (G.diff === 2 ? Math.ceil(G.rank0 * 0.5) : 1) : Math.max(1, Math.ceil((G.rank0 || 99) * (CHALLENGE.f[G.diff] ?? 0)))) : (G.rank0 || 99) <= 3 ? G.rank0 || 1 : Math.ceil((G.rank0 || 99) * (G.diff === 0 ? 0.85 : 0.7));
 export const goalText = G => G.long ? `장기 모드: 영향권(본국+보호령) GDP 세계 1위 달성 (현재 ${econRank(G, G.player)}위, 최대 80년)` : G.challenge && !CHALLENGE.useRank ? `기간 안에 영향권(영토+보호령) 세계 ${(goalArea(G) * 100).toFixed(2)}% 이상${CHALLENGE.useWorld || CHALLENGE.flat ? '' : ` (시작의 ${CHALLENGE.k[G.diff] ?? 2}배)`}` : `기간 안에 영토 ${Math.round(goalArea(G) * 100)}% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위${G.diff === 0 && !G.challenge ? ', 입문 완화' : ''})`;
