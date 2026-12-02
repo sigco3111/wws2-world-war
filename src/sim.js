@@ -10,10 +10,10 @@ export const TYPES = {
   inf: { ko: '보병', suf: '보병사단', att: 1.0, def: 1.25, spd: 3.2, cost: 3, ground: 1 },
   armor: { ko: '기갑', suf: '기갑여단', att: 1.7, def: 1.0, spd: 4.2, cost: 5, ground: 1 },
   art: { ko: '포병', suf: '포병여단', att: 1.4, def: 0.8, spd: 2.6, cost: 4, ground: 1 },
-  air: { ko: '공군', suf: '항공단', att: 1.5, def: 1.1, spd: 14, cost: 7, range: 520 },
-  naval: { ko: '해군', suf: '함대', att: 1.3, def: 1.0, spd: 5.5, cost: 7, range: 700, sea: 1 },
+  air: { ko: '공군', suf: '항공단', att: 1.7, def: 1.1, spd: 14, cost: 6, range: 520 },
+  naval: { ko: '해군', suf: '함대', att: 1.5, def: 1.0, spd: 5.5, cost: 6, range: 700, sea: 1 },
   missile: { ko: '미사일', suf: '미사일여단', att: 2.2, def: 0.2, spd: 8, cost: 8, range: 300 },
-  sf: { ko: '특수전', suf: '특수전여단', att: 0.7, def: 0.7, spd: 4.5, cost: 6, ground: 1 },
+  sf: { ko: '특수전', suf: '특수전여단', att: 0.9, def: 0.8, spd: 4.5, cost: 4, ground: 1 },
 };
 export const STANCE = { peace: { ko: '평화', aggr: 0, th: 1e9, mil: [0.8, 1.3], nuke: 0 }, bal: { ko: '균형', aggr: 0.3, th: 1.8, mil: [1, 1], nuke: 1 }, war: { ko: '호전', aggr: 0.7, th: 1.2, mil: [1.4, 1.4], nuke: 2 }, total: { ko: '총력전', aggr: 1.2, th: 0.9, mil: [1.8, 1.8], nuke: 6 } };
 export const DIFF_MUL = [0.85, 1, 1.15, 1.3];
