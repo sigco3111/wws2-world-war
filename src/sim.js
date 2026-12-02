@@ -175,13 +175,14 @@ export function canDeclare(G, a, b) {
   if (atWar(G, a, b)) return '이미 교전 중'; if (isAllied(G, a, b)) return '동맹국'; if (inTruce(G, a, b)) return '휴전 중';
   return null;
 }
-export function warPreview(G, a, d) { const D = G.cs[d]; const al = D.al.filter(x => G.cs[x].alive && x !== a && !isAllied(G, a, x)); const pw = al.reduce((s, x) => s + power(G, x), 0); return { allies: al, allyPow: pw, foe: power(G, d), mine: power(G, a), myAllies: G.cs[a].al.filter(x => G.cs[x].alive && x !== d && !isAllied(G, d, x)) }; }
+export const neutral = (G, a, x) => napActive(G, a, x) || rel(G, a, x) >= 30;
+export function warPreview(G, a, d) { const D = G.cs[d]; const all = D.al.filter(x => G.cs[x].alive && x !== a && !isAllied(G, a, x)); const al = all.filter(x => !neutral(G, a, x)), neu = all.filter(x => neutral(G, a, x)); const pw = al.reduce((s, x) => s + power(G, x), 0); return { neu, allies: al, allyPow: pw, foe: power(G, d), mine: power(G, a), myAllies: G.cs[a].al.filter(x => G.cs[x].alive && x !== d && !isAllied(G, d, x)) }; }
 export function declareWar(G, a, d, silent) { // a, d: 나라(소유자) id
   const A = G.cs[a], D = G.cs[d]; const brk = napActive(G, a, d);
   if (brk) { A.nap = A.nap.filter(n => n.id !== d); D.nap = D.nap.filter(n => n.id !== a); for (let i = 0; i < N; i++) if (G.cs[i].alive && i !== a) addRel(G, a, i, -6); A.stab -= 6; }
   const w = { id: G.wid++, A: [a], D: [d], start: G.day, atk: a, def: d, ex: 0, init: [] };
   // 동맹 참전
-  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && rnd(G) < 0.8 && !atWar(G, x, a)) { w.D.push(x); }
+  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && rnd(G) < (neutral(G, a, x) ? 0.2 : 0.8) && !atWar(G, x, a)) { w.D.push(x); }
   for (const x of A.al) if (G.cs[x].alive && x !== d && !w.D.includes(x) && !isAllied(G, d, x) && rnd(G) < (silent ? 0.9 : 0.18) && rel(G, x, d) < 15 && !atWar(G, x, d)) { w.A.push(x); }
   G.W.push(w); G.stats.wars++;
   for (const x of w.D) for (const y of w.A) addRel(G, x, y, -25);
@@ -238,10 +239,9 @@ function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
   const cs = G.cs[i], T = G.tgt, st = G.stance || 'bal'; const mul = { peace: 0.6, bal: 1.5, war: 2, total: 0 }[st] || 0; if (!mul) return;
   if (!atWar(G, i, T) && rnd(G) < 0.1 * mul && cs.treasury > cs.R0 * 4) {
     const circle = new Set(G.cs[T].al.concat(NB[T], SEA[T])); circle.delete(i); circle.delete(T);
-    const cand = [...circle].filter(x => G.cs[x].alive && !atWar(G, i, x) && rel(G, i, x) < 45 && rel(G, i, x) > -60);
-    cand.sort((p, q) => (G.cs[T].al.includes(q) ? 1e4 : 0) + power(G, q) - (G.cs[T].al.includes(p) ? 1e4 : 0) - power(G, p));
-    const x = cand[0];
-    if (x != null) { for (const k of ['summit', 'culture', 'envoy']) { if (improve(G, i, x, k).ok) break; } if (rel(G, i, x) >= 12 && !napActive(G, i, x) && !isAllied(G, i, x)) propose(G, 'nap', i, x); }
+    const cand = [...circle].filter(x => G.cs[x].alive && !atWar(G, i, x) && rel(G, i, x) < 40 && rel(G, i, x) > -60);
+    cand.sort((p, q) => (G.cs[T].al.includes(p) ? -1e4 : 0) + rel(G, i, p) - (G.cs[T].al.includes(q) ? -1e4 : 0) - rel(G, i, q));
+    for (const x of cand) { let did = false; for (const k of ['summit', 'culture', 'envoy', 'gift']) { if (cs.treasury > cs.R0 * (did ? 8 : 4) && improve(G, i, x, k).ok) { did = true; } } if (rel(G, i, x) >= 12 && !napActive(G, i, x) && !isAllied(G, i, x)) propose(G, 'nap', i, x); if (did) break; }
   }
   if ((st === 'war' || st === 'total') && !warsOf(G, i).length && !canDeclare(G, i, T) && rnd(G) < 0.04) { const w = warPreview(G, i, T); const foe = w.foe + w.allyPow * 0.8; if (w.mine > foe * 1.5) declareWar(G, i, T); }
 }
