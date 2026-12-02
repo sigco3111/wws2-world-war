@@ -37,7 +37,7 @@ const clampK = k => Math.max(fitK * 0.9, Math.min(fitK * 500, k));
 function setInsets() {
   const m = S.mobile;
   if (S.screen === 'select') ins = m ? { l: 0, r: 0, t: 150, b: ch * 0.46 } : { l: 380, r: 0, t: 0, b: 0 };
-  else ins = m ? { l: 0, r: 0, t: 78, b: 56 } : { l: 0, r: 0, t: 34, b: 36 };
+  else ins = m ? { l: 0, r: 0, t: 78, b: S.tab ? Math.round(ch * 0.56) : 56 } : { l: 0, r: 0, t: 34, b: 36 };
   fitK = Math.min((cw - ins.l - ins.r) / W, (ch - ins.t - ins.b) / H) * 0.97;
 }
 const focusXY = (x, y, k) => [x - (ins.l - ins.r) / (2 * k), y - (ins.t - ins.b) / (2 * k)];
@@ -444,7 +444,7 @@ function act(a, v) {
     case 'copylink': copyLink(); break; case 'records': recordsModal(); break; case 'credits': creditsModal(); break;
     case 'toselect': toSelect(); break; case 'keep': closeModal(); break;
     case 'speed': setSpeed(+v); break;
-    case 'tab': S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); if (S.tab === 'world') viewWorld(0.8); break;
+    case 'tab': { const k0 = cam.k, tx = cam.x + (ins.l - ins.r) / (2 * k0), ty = cam.y + (ins.t - ins.b) / (2 * k0); S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); setInsets(); if (S.tab === 'world') viewWorld(0.8); else goView(tx, ty, k0, 0.35); break; }
     case 'stance': g.stance = v; setAggr(g); renderPop(); toast(`AI 성향: ${Sim.STANCE[v].ko}`, 'ok'); break;
     case 'lens': S.lens = v; S.lv = null; renderPop(); break;
     case 'wmore': S.wall = !S.wall; renderPop(); break;
