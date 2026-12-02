@@ -150,3 +150,4 @@ input[type=search]{-webkit-user-select:text;user-select:text}
  #pop{bottom:56px}
 }
 @media(max-width:760px){#chron{display:none}#top .l{display:none}#top .kv:nth-of-type(n+3){display:none}#top b.ser{max-width:84px;overflow:hidden;text-overflow:ellipsis}#top .sp button{padding:0 6px;min-width:30px}#top{gap:6px}}
+.mbody .kv{display:flex;justify-content:space-between;padding:4px 0;border-top:1px solid var(--line)}

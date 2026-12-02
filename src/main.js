@@ -30,7 +30,7 @@ const mine = () => S.G && S.G.player;
 const cam = { x: W / 2, y: H / 2, k: 1 };
 const cv = $('#map'), ctx = cv.getContext('2d'), ui = $('#ui');
 let cw = 0, ch = 0, dpr = 1, fitK = 1, ins = { l: 0, r: 0, t: 0, b: 0 }, anim = null;
-let prev = new Map(), acc = 0, wall = 0;
+let prev = new Map(), acc = 0, wall = 0, UPOS = new Map();
 
 // ---------- 카메라 ----------
 const clampK = k => Math.max(fitK * 0.9, Math.min(fitK * 500, k));
@@ -136,19 +136,25 @@ function drawUnits() {
   for (const u of g.U) { if (!u.ord || u.ord.k !== 'attack') continue; const st = statusOf(u.o); if (st !== 'own' && st !== 'hostile' && S.unit !== u.id) continue; const [x, y] = unitPos(u); ctx.strokeStyle = st === 'own' ? 'rgba(127,176,208,.55)' : 'rgba(217,138,124,.55)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(DATA[u.ord.tid].ax, DATA[u.ord.tid].ay); ctx.stroke(); }
   const su = S.unit && g.U.find(u => u.id === S.unit); if (su && su.ord && su.ord.k === 'move') { const [x, y] = unitPos(su); ctx.strokeStyle = 'rgba(184,150,79,.6)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(DATA[su.ord.tid].ax, DATA[su.ord.tid].ay); ctx.stroke(); }
   ctx.restore();
-  for (const u of g.U) {
+  const vis = []; for (const u of g.U) {
     const st = statusOf(u.o); const show = zoomed || S.unit === u.id || st === 'own' || (st === 'hostile' && u.ord) || (u.ord && u.ord.k === 'attack' && (statusOf(g.terr[u.ord.tid]) === 'own')); if (!show) continue;
-    const [wx, wy] = unitPos(u); const [sx, sy] = w2s(wx, wy); if (sx < -20 || sy < -20 || sx > cw + 20 || sy > ch + 20) continue;
+    const [wx, wy] = unitPos(u); const [sx, sy] = w2s(wx, wy); if (sx < -40 || sy < -40 || sx > cw + 40 || sy > ch + 40) continue; vis.push({ u, st, sx, sy });
+  }
+  const cl = []; for (const v of vis) { let c = cl.find(c => Math.hypot(c.x - v.sx, c.y - v.sy) < sz * 1.1); if (!c) cl.push(c = { x: v.sx, y: v.sy, m: [] }); c.m.push(v); }
+  for (const c of cl) { const n = c.m.length; if (n < 2) continue; const R = sz * (n <= 3 ? 0.85 : n <= 7 ? 1.25 : 1.9); c.m.forEach((v, i) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; v.sx = c.x + Math.cos(a) * R; v.sy = c.y + Math.sin(a) * R; }); }
+  UPOS = new Map(); for (const v of vis) UPOS.set(v.u.id, [v.sx, v.sy]);
+  vis.sort((a, b) => (S.unit === a.u.id) - (S.unit === b.u.id));
+  for (const { u, st, sx, sy } of vis) {
     const r = sz / 2 * (0.7 + Math.min(0.5, u.sz * 0.25)); const col = ST[st];
     ctx.beginPath(); ctx.arc(sx, sy, r + 2, 0, 7); ctx.fillStyle = 'rgba(5,6,8,.88)'; ctx.fill(); ctx.lineWidth = S.unit === u.id ? 2 : 1.2; ctx.strokeStyle = S.unit === u.id ? BRASS : col; ctx.stroke();
     const im = iconImg(u.t, col); if (im.complete && im.naturalWidth) ctx.drawImage(im, sx - r * 0.82, sy - r * 0.82, r * 1.64, r * 1.64);
     ctx.fillStyle = '#1a1f23'; ctx.fillRect(sx - r, sy + r + 3, r * 2, 2.5); ctx.fillStyle = u.hp > 50 ? col : '#d98a7c'; ctx.fillRect(sx - r, sy + r + 3, r * 2 * Math.max(0, u.hp) / 100, 2.5);
-    if (S.unit === u.id || (!S.mobile && zoomed && k > fitK * 6)) { ctx.font = `10px ${FONT}`; ctx.fillStyle = '#9a978b'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(Sim.unitName(u), sx + r + 6, sy); }
+    if (S.unit === u.id) { ctx.font = `10px ${FONT}`; ctx.fillStyle = '#9a978b'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(Sim.unitName(u), sx + r + 6, sy); }
   }
 }
 
 // ---------- 입력 ----------
-function pickUnit(sx, sy) { const g = G(); let b = null, bd = S.mobile ? 24 : 16; for (const u of g.U) { const st = statusOf(u.o); if (!(cam.k > fitK * 2.5 || st === 'own' || S.unit === u.id || (st === 'hostile' && u.ord))) continue; const [x, y] = w2s(...unitPos(u)); const d = Math.hypot(x - sx, y - sy); if (d < bd) { bd = d; b = u; } } return b; }
+function pickUnit(sx, sy) { const g = G(); let b = null, bd = S.mobile ? 24 : 16; for (const u of g.U) { const st = statusOf(u.o); if (!(cam.k > fitK * 2.5 || st === 'own' || S.unit === u.id || (st === 'hostile' && u.ord))) continue; const q = UPOS.get(u.id); if (!q) continue; const d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; b = u; } } return b; }
 function pick(sx, sy) {
   const [wx, wy] = s2w(sx, sy); let best = null, bd = 1e9;
   for (let i = 0; i < N; i++) { if (paths[i].size * cam.k < 8 && Sim.playable(i)) { const [ax, ay] = w2s(DATA[i].ax, DATA[i].ay), d = Math.hypot(ax - sx, ay - sy); if (d < (S.mobile ? 16 : 12) && d < bd) { bd = d; best = i; } } }
