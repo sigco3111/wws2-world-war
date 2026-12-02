@@ -50,7 +50,7 @@ function goView(x, y, k, dur = 0.9) {
   anim = { t0: null, dur: dur * 1000, x0: cam.x, y0: cam.y, k0: cam.k, x1: fx, y1: fy, k1: k };
 }
 const viewWorld = (d) => goView(W / 2, H / 2, fitK, d);
-function viewTerr(t, d = 1) { const b = paths[t].b; const k = Math.min((cw - ins.l - ins.r) / Math.max(30, (b[2] - b[0]) * 1.6), (ch - ins.t - ins.b) / Math.max(30, (b[3] - b[1]) * 1.6)); goView((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.min(k, fitK * 14), d); }
+function viewTerr(t, d = 1) { const P = paths[t], b = P.b; const bw = Math.min(b[2] - b[0], P.size * 3.2), bh = Math.min(b[3] - b[1], P.size * 3.2); const k = Math.min((cw - ins.l - ins.r) / Math.max(30, bw * 1.6), (ch - ins.t - ins.b) / Math.max(30, bh * 1.6)); const big = (b[2] - b[0]) > P.size * 3.2; const cx = big ? DATA[t].ax : (b[0] + b[2]) / 2, cy = big ? DATA[t].ay : (b[1] + b[3]) / 2; goView(cx, cy, Math.min(k, fitK * 14), d); }
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2); cw = cv.clientWidth; ch = cv.clientHeight; cv.width = cw * dpr; cv.height = ch * dpr;
   const m = cw <= 760; const changed = m !== S.mobile; S.mobile = m; setInsets();
@@ -130,7 +130,7 @@ function tip(i) {
   ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 8, y + 11.5);
 }
 function drawUnits() {
-  const g = G(), p = mine(), k = cam.k, zoomed = k > fitK * 2.5, sz = S.mobile ? 26 : 22;
+  const g = G(), p = mine(), k = cam.k, zoomed = k > fitK * 5, sz = S.mobile ? 26 : 22;
   // 공격 명령선
   ctx.save(); ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw / 2 - cam.x * k), dpr * (ch / 2 - cam.y * k)); ctx.lineWidth = 1 / k; ctx.setLineDash([3 / k, 4 / k]);
   for (const u of g.U) { if (!u.ord || u.ord.k !== 'attack') continue; const st = statusOf(u.o); if (st !== 'own' && st !== 'hostile' && S.unit !== u.id) continue; const [x, y] = unitPos(u); ctx.strokeStyle = st === 'own' ? 'rgba(127,176,208,.55)' : 'rgba(217,138,124,.55)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(DATA[u.ord.tid].ax, DATA[u.ord.tid].ay); ctx.stroke(); }
@@ -156,7 +156,7 @@ function drawUnits() {
 }
 
 // ---------- 입력 ----------
-function pickUnit(sx, sy) { const g = G(); let b = null, bd = S.mobile ? 24 : 16; for (const u of g.U) { const st = statusOf(u.o); if (!(cam.k > fitK * 2.5 || st === 'own' || S.unit === u.id || (st === 'hostile' && u.ord))) continue; const q = UPOS.get(u.id); if (!q) continue; const d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; b = u; } } return b; }
+function pickUnit(sx, sy) { const g = G(); let b = null, bd = S.mobile ? 24 : 16; for (const u of g.U) { const st = statusOf(u.o); if (!(cam.k > fitK * 5 || st === 'own' || S.unit === u.id || (st === 'hostile' && u.ord))) continue; const q = UPOS.get(u.id); if (!q) continue; const d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; b = u; } } return b; }
 function pick(sx, sy) {
   const [wx, wy] = s2w(sx, sy); let best = null, bd = 1e9;
   for (let i = 0; i < N; i++) { if (paths[i].size * cam.k < 8 && Sim.playable(i)) { const [ax, ay] = w2s(DATA[i].ax, DATA[i].ay), d = Math.hypot(ax - sx, ay - sy); if (d < (S.mobile ? 16 : 12) && d < bd) { bd = d; best = i; } } }
