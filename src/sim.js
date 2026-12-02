@@ -198,7 +198,7 @@ function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 �
   for (let t = 0; t < N; t++) {
     const o = G.terr[t]; if (o === t || !playable(t) || !G.cs[o].alive) continue; const O = G.cs[o];
     if (atWar(G, o, t) || (G.F || []).some(f => f.tid === t)) continue;
-    const p = (DYN.base + Math.max(0, (55 - O.stab) / 55) * DYN.unrest) * (LONGSTAB.on && G.endDay > 365 * 20 ? LONGSTAB.revoltMul : 1); if (rnd(G) >= p) continue;
+    const p = (DYN.base + Math.max(0, (55 - O.stab) / 55) * DYN.unrest) * (LONGSTAB.on && G.endDay > 365 * 20 ? LONGSTAB.revoltMul / (1 + Math.sqrt(DATA[t].km2 / 1e6)) * (0.4 + O.stab / 100) : 1); if (rnd(G) >= p) continue;
     const T = G.cs[t]; G.terr[t] = t; const pop = Math.min(O.pop * 0.5, DATA[t].pop * (sc.popMult || 1)); const gdp = O.pop > 0 ? O.gdp * pop / O.pop : 0;
     O.pop -= pop; O.gdp -= gdp * 0.95; O.stab -= 3;
     if (!T.alive) { T.alive = true; T.pop = pop; T.gdp = gdp; T.treasury = T.R0 * 2; T.stab = 55; T.al = []; T.nap = []; T.trade = []; T.pts = 0; T.target = 0; } else { T.pop += pop; T.gdp += gdp; }
@@ -351,8 +351,14 @@ export function timing(G, a, d) { // 침공 적기 판정
 export function pickAutoTarget(G, i) { // 공략국 미지정: 가장 유망한 이웃을 스스로 고른다
   let best = null, bs = -1; const seen = new Set();
   for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || seen.has(o) || !G.cs[o].alive || isAllied(G, i, o) || inTruce(G, i, o) || napActive(G, i, o)) continue; seen.add(o); if (G.cs[o].al.includes(i)) continue; const x = timing(G, i, o); const v = x.ratio * (1 + Math.log10(1 + DATA[o].pop / 1e6) * 0.3 + Math.sqrt(DATA[o].km2 / 1e5) * 0.2); if (v > bs) { bs = v; best = o; } }
+  if (best == null && AUTOREACH.on) { // 이웃이 모두 동맹·휴전이면, 동맹·속국 영토 너머(2차 접경)로 시야를 넓힌다
+    const base = new Set(); for (let t = 0; t < N; t++) { const ow = G.terr[t]; if (ow === i || (ow !== i && isAllied(G, i, ow)) || (G.vas && G.vas[ow] === i)) base.add(t); }
+    const cand = new Set(); for (const t of base) for (const u of NB[t].concat(SEA[t])) cand.add(u);
+    for (const t of cand) { const o = G.terr[t]; if (o === i || seen.has(o) || !G.cs[o].alive || isAllied(G, i, o) || inTruce(G, i, o) || napActive(G, i, o)) continue; seen.add(o); if (G.cs[o].al.includes(i)) continue; const x = timing(G, i, o); const v = x.ratio * (1 + Math.log10(1 + DATA[o].pop / 1e6) * 0.3 + Math.sqrt(DATA[o].km2 / 1e5) * 0.2); if (v > bs) { bs = v; best = o; } }
+  }
   return best;
 }
+export const AUTOREACH = { on: false }; // 위임 AI 시야 확장 (on:false로 끄기)
 export const tgtOf = G => { const T = G.tgt; return T != null && G.cs[T] && G.cs[T].alive ? T : (G.autoT != null && G.cs[G.autoT] && G.cs[G.autoT].alive ? G.autoT : null); };
 function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
   if (G.tgt == null || !G.cs[G.tgt] || !G.cs[G.tgt].alive) { if (G.stance === 'peace') return; if (G.day % 60 === 0 || G.autoT == null || !G.cs[G.autoT].alive) G.autoT = pickAutoTarget(G, i); if (G.autoT == null) return; if (G.tgtSince == null || G.tgt != null) G.tgtSince = G.day; }
