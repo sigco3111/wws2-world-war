@@ -235,6 +235,18 @@ export function nuke(G, a, tid) { // 핵 공격
 }
 
 // ---------- 하루 진행 ----------
+export const TIMING_KO = { good: '적기', normal: '보통', risk: '위험', war: '교전 중', none: '-' };
+export function timing(G, a, d) { // 침공 적기 판정
+  if (atWar(G, a, d)) return { level: 'war', ratio: 0, why: ['이미 교전 중'] };
+  const w = warPreview(G, a, d); const A = G.cs[a], D = G.cs[d]; const why = [];
+  const foe = w.foe + w.allyPow * 0.8 + w.neu.reduce((s, x) => s + power(G, x), 0) * 0.2;
+  let r = w.mine / Math.max(0.5, foe);
+  if (D.stab < 50) { r *= 1 + (50 - D.stab) / 200; why.push(`공략국 안정도 ${Math.round(D.stab)}`); }
+  if (warsOf(G, d).length) { r *= 1.25; why.push('공략국이 다른 나라와 교전 중'); }
+  if (warsOf(G, a).length) { r *= 0.5; why.push('내가 이미 교전 중'); }
+  const level = r >= 1.8 ? 'good' : r >= 1 ? 'normal' : 'risk';
+  return { level, ratio: r, mine: w.mine, foe, why, allies: w.allies.length, neu: w.neu.length };
+}
 function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
   const cs = G.cs[i], T = G.tgt, st = G.stance || 'bal'; const mul = { peace: 0.6, bal: 1.5, war: 2, total: 0 }[st] || 0; if (!mul) return;
   if (!atWar(G, i, T) && rnd(G) < 0.1 * mul && cs.treasury > cs.R0 * 4) {
@@ -243,7 +255,7 @@ function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
     cand.sort((p, q) => (G.cs[T].al.includes(p) ? -1e4 : 0) + rel(G, i, p) - (G.cs[T].al.includes(q) ? -1e4 : 0) - rel(G, i, q));
     for (const x of cand) { let did = false; for (const k of ['summit', 'culture', 'envoy', 'gift']) { if (cs.treasury > cs.R0 * (did ? 8 : 4) && improve(G, i, x, k).ok) { did = true; } } if (rel(G, i, x) >= 12 && !napActive(G, i, x) && !isAllied(G, i, x)) propose(G, 'nap', i, x); if (did) break; }
   }
-  if ((st === 'war' || st === 'total') && !warsOf(G, i).length && !canDeclare(G, i, T) && rnd(G) < 0.04) { const w = warPreview(G, i, T); const foe = w.foe + w.allyPow * 0.8; if (w.mine > foe * 1.5) declareWar(G, i, T); }
+  { const thr = { bal: 2.2, war: 1.8, total: 1.4 }[st]; if (thr && !warsOf(G, i).length && !canDeclare(G, i, T) && rnd(G) < 0.04) { const t = timing(G, i, T); if (t.level === 'good' && t.ratio >= thr) declareWar(G, i, T); } }
 }
 export function step(G) {
   if (G.over) return; G.day++;

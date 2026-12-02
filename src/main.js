@@ -277,7 +277,7 @@ function startGame(spectate) {
   S.G = Sim.newGame(opt); if (spectate) S.G.deleg = 'full'; else S.G.deleg = false; afterLoad(spectate);
 }
 function afterLoad(spectate) {
-  S.spectate = !!spectate || S.G.player == null; S.screen = 'play'; S.unit = null; S.card = null; S.tab = null; S.speed = S.spectate ? 3 : 2; S.lastEv = null; prev = new Map(); acc = 0; S.toasts = [];
+  S.spectate = !!spectate || S.G.player == null; S.screen = 'play'; S.unit = null; S.card = null; S.tab = null; S.speed = S.spectate ? 3 : 2; S.lastEv = null; S.tgtLv = null; prev = new Map(); acc = 0; S.toasts = [];
   setInsets(); const p = S.G.player; if (p != null) viewTerr(p, 0.01); else viewWorld(0.01); render();
   toast(S.spectate ? '관전 모드: 세계가 스스로 흘러갑니다. 지도를 눌러 개입할 수 있습니다.' : `${DATA[p].ko}의 지휘를 시작합니다.`, 'ok');
 }
@@ -315,9 +315,14 @@ function renderPlay() {
   }
   renderTop(); renderSide(); renderTabs(); renderPop(); renderCard();
 }
+function checkTiming() {
+  const g = G(); if (!g || g.player == null || g.tgt == null || !g.cs[g.tgt] || !g.cs[g.tgt].alive) return;
+  const t = Sim.timing(g, g.player, g.tgt), was = S.tgtLv; S.tgtLv = t.level;
+  if (was && was !== 'good' && t.level === 'good') { toast(`${g.cs[g.tgt].name} 침공 적기입니다. (전력비 ${t.ratio.toFixed(1)}배)`, 'ok'); if (S.tgtPause !== false && g.deleg !== 'auto' && S.speed > 0) { S.speed = 0; toast('적기 알림: 일시정지했습니다.', 'ok'); } }
+}
 function renderTop() {
   const g = G(), p = g.player, c = p != null ? g.cs[p] : null; const sp = [0, 1, 2, 3, 4].map(i => `<button data-a="speed" data-v="${i}" class="${S.speed === i ? 'on' : ''}">${i ? SPLBL[i] : '<i class="ic" style="--i:var(--i-pause)"></i>'}</button>`).join('');
-  $('#top').innerHTML = `${p != null ? flag(p) : '<span class="br">관전</span>'}<b class="ser">${p != null ? esc(DATA[p].ko) : esc(SCEN[g.scenario].ko)}</b><span class="vsep"></span><span class="kv"><span class="l">날짜</span><b>${Sim.dateStr(g, g.day)}</b></span>${c ? `<span class="kv hide-m"><span class="l">국고</span><b>${fmtM(c.treasury)}</b></span><span class="kv hide-m"><span class="l">GDP</span><b>${fmtM(c.gdp)}</b></span><span class="kv"><span class="l">안정</span><b class="${c.stab < 30 ? 'dn' : ''}">${Math.round(c.stab)}</b></span><span class="kv"><span class="l">영토</span><b>${(Sim.areaShare(g, p) * 100).toFixed(1)}%</b></span>${g.challenge ? '' : `<span class="kv"><span class="l">순위</span><b class="${Sim.rankOf(g, p) <= Sim.goalRank(g) ? 'br' : ''}">${Sim.rankOf(g, p)}/${Sim.goalRank(g)}위</b></span>`}` : `<span class="kv"><span class="l">생존국</span><b>${g.cs.filter(x => x.alive).length}</b></span><span class="kv"><span class="l">교전</span><b>${g.W.length}</b></span>`}<span class="grow"></span><span class="sp">${sp}</span><button data-a="menu2" class="hide-m">메뉴</button>`;
+  $('#top').innerHTML = `${p != null ? flag(p) : '<span class="br">관전</span>'}<b class="ser">${p != null ? esc(DATA[p].ko) : esc(SCEN[g.scenario].ko)}</b><span class="vsep"></span><span class="kv"><span class="l">날짜</span><b>${Sim.dateStr(g, g.day)}</b></span>${c ? `<span class="kv hide-m"><span class="l">국고</span><b>${fmtM(c.treasury)}</b></span><span class="kv hide-m"><span class="l">GDP</span><b>${fmtM(c.gdp)}</b></span><span class="kv"><span class="l">안정</span><b class="${c.stab < 30 ? 'dn' : ''}">${Math.round(c.stab)}</b></span><span class="kv"><span class="l">영토</span><b>${(Sim.areaShare(g, p) * 100).toFixed(1)}%</b></span>${g.tgt != null && g.cs[g.tgt] && g.cs[g.tgt].alive ? (() => { const t = Sim.timing(g, p, g.tgt); return `<span class="kv" title="전력비 ${t.ratio.toFixed(1)}배"><span class="l">공략 ${esc(g.cs[g.tgt].name.slice(0, 4))}</span><b class="${t.level === 'good' ? 'br' : t.level === 'risk' ? 'dn' : ''}">${Sim.TIMING_KO[t.level]}</b></span>`; })() : ''}${g.challenge ? '' : `<span class="kv"><span class="l">순위</span><b class="${Sim.rankOf(g, p) <= Sim.goalRank(g) ? 'br' : ''}">${Sim.rankOf(g, p)}/${Sim.goalRank(g)}위</b></span>`}` : `<span class="kv"><span class="l">생존국</span><b>${g.cs.filter(x => x.alive).length}</b></span><span class="kv"><span class="l">교전</span><b>${g.W.length}</b></span>`}<span class="grow"></span><span class="sp">${sp}</span><button data-a="menu2" class="hide-m">메뉴</button>`;
 }
 function renderSide() {
   const g = G(), p = g.player; if (p == null) { $('#axes').innerHTML = `<div class="ph"><span class="lbl">관전 모드</span></div><div class="ax"><div class="dim sm">지도에서 나라를 눌러 정보를 보고, '개입'으로 직접 지휘할 수 있습니다.</div></div>`; }
@@ -422,7 +427,7 @@ function renderCard() {
   if (p == null) btns = `<button class="pri" data-a="takeover" data-v="${o}">이 나라로 개입</button>`;
   else if (o !== p) {
     const v = k => Sim.verdict(Sim.acceptScore(g, k, p, o)); const cd = Sim.canDeclare(g, p, o);
-    btns = `${st === 'hostile' ? `<button data-a="peace1" data-v="${o}">휴전 제안</button>` : `<button class="danger" data-a="declare" data-v="${o}" ${cd ? 'disabled title="' + cd + '"' : ''}>선전포고</button>`}${st !== 'hostile' && st !== 'ally' ? `<button data-a="prop" data-v="alliance:${o}">동맹 (${v('alliance')})</button>` : ''}${st !== 'hostile' ? `<button data-a="prop" data-v="nap:${o}">불가침 (${v('nap')})</button><button data-a="prop" data-v="trade:${o}">무역 (${v('trade')})</button><button data-a="relmenu" data-v="${o}">관계 개선</button>` : ''}<button data-a="settgt" data-v="${o}" class="${g.tgt === o ? 'on' : ''}">${g.tgt === o ? '공략국 해제' : '공략국 지정'}</button><button data-a="sanc" data-v="${o}">${g.sanc.some(s => s[0] === p && s[1] === o) ? '제재 해제' : '제재'}</button>${st === 'hostile' && g.cs[p].nuc > 0 ? `<button class="danger" data-a="nuke" data-v="${t}">핵 공격 (${g.cs[p].nuc})</button>` : ''}`;
+    btns = `${st === 'hostile' ? `<button data-a="peace1" data-v="${o}">휴전 제안</button>` : `<button class="danger" data-a="declare" data-v="${o}" ${cd ? 'disabled title="' + cd + '"' : ''}>선전포고</button>`}${st !== 'hostile' && st !== 'ally' ? `<button data-a="prop" data-v="alliance:${o}">동맹 (${v('alliance')})</button>` : ''}${st !== 'hostile' ? `<button data-a="prop" data-v="nap:${o}">불가침 (${v('nap')})</button><button data-a="prop" data-v="trade:${o}">무역 (${v('trade')})</button><button data-a="relmenu" data-v="${o}">관계 개선</button>` : ''}${g.tgt === o ? `<button data-a="tgtpause">적기 알림 정지: ${S.tgtPause === false ? '끔' : '켬'}</button>` : ''}<button data-a="settgt" data-v="${o}" class="${g.tgt === o ? 'on' : ''}">${g.tgt === o ? '공략국 해제' : '공략국 지정'}</button><button data-a="sanc" data-v="${o}">${g.sanc.some(s => s[0] === p && s[1] === o) ? '제재 해제' : '제재'}</button>${st === 'hostile' && g.cs[p].nuc > 0 ? `<button class="danger" data-a="nuke" data-v="${t}">핵 공격 (${g.cs[p].nuc})</button>` : ''}`;
   }
   el.innerHTML = `<div class="h">${flag(o, 'lg')}<div><b class="ser">${esc(c.name)}</b><div class="${st === 'hostile' ? 'dn' : st === 'ally' ? 'up' : 'dim'}">${stTxt}${c.bloc ? ' · ' + (BLOC_KO[c.bloc] || '') : ''}</div></div></div>${t !== o ? `<div class="dim sm">선택한 영토: ${esc(DATA[t].ko)} (${esc(c.name)} 점령 중)</div>` : ''}<div class="kv"><span class="dim">인구</span><b>${fmtPop(c.pop)}</b></div><div class="kv"><span class="dim">GDP</span><b>${fmtM(c.gdp)}</b></div><div class="kv"><span class="dim">전력</span><b>${Sim.power(g, o).toFixed(1)}</b></div><div class="kv"><span class="dim">영토</span><b>${(Sim.areaShare(g, o) * 100).toFixed(1)}%</b></div>${p != null && o !== p ? `<div class="kv"><span class="dim">관계</span><b>${Math.round(Sim.rel(g, p, o))}</b></div>` : ''}<div class="btns3">${btns}<button data-a="desel">닫기</button></div>`;
 }
@@ -452,7 +457,8 @@ function act(a, v) {
     case 'speed': setSpeed(+v); break;
     case 'tab': { const k0 = cam.k, tx = cam.x + (ins.l - ins.r) / (2 * k0), ty = cam.y + (ins.t - ins.b) / (2 * k0); S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); setInsets(); goView(tx, ty, k0, 0.35); break; }
     case 'stance': g.stance = v; setAggr(g); renderPop(); toast(`AI 성향: ${Sim.STANCE[v].ko}`, 'ok'); break;
-    case 'settgt': { const o = +v; g.tgt = g.tgt === o ? null : o; toast(g.tgt != null ? `${g.cs[o].name}을 공략국으로 지정했다. 강한 전권일 때 AI가 주변국 외교를 맡는다.` : '공략국 지정을 해제했다.', 'ok'); renderCard(); break; }
+    case 'tgtpause': S.tgtPause = S.tgtPause === false; toast(S.tgtPause === false ? '적기 자동 일시정지를 껐다.' : '적기가 되면 알림과 함께 자동 일시정지한다.', 'ok'); renderCard(); break;
+    case 'settgt': { const o = +v; g.tgt = g.tgt === o ? null : o; S.tgtLv = null; toast(g.tgt != null ? `${g.cs[o].name}을 공략국으로 지정했다. 강한 전권일 때 AI가 주변국 외교를 맡는다.` : '공략국 지정을 해제했다.', 'ok'); renderCard(); break; }
     case 'relmenu': relModal(+v); break;
     case 'imp': { const [k, o] = v.split(':'); const r = Sim.improve(g, p, +o, k); toast(r.msg, r.ok ? 'ok' : 'bad'); relModal(+o); renderTop(); renderCard(); break; }
     case 'lens': S.lens = v; S.lv = null; renderPop(); break;
@@ -466,7 +472,7 @@ function act(a, v) {
     case 'goto': { const t = +v; if (S.tab === 'rec') { S.card = { o: g.terr[t], t }; renderCard(); } viewTerr(t); break; }
     case 'rsel': Sim.researchSel(g, p, +v); renderPop(); break;
     case 'takeover': takeover(+v); break;
-    case 'declare': { const o = +v; if (confirm((() => { const w = Sim.warPreview(g, p, o); const nm = l => l.map(x => g.cs[x].name).join(', '); return `${g.cs[o].name}에 선전포고하시겠습니까?\n\n상대 전력 ${w.foe.toFixed(0)} / 내 전력 ${w.mine.toFixed(0)}\n` + (w.allies.length ? `상대 동맹 ${w.allies.length}개국(${nm(w.allies)})이 높은 확률로 함께 참전합니다. 합계 전력 ${w.allyPow.toFixed(0)}, 상대 총합 ${(w.foe + w.allyPow).toFixed(0)}\n` : '참전할 상대 동맹국은 없습니다.\n') + (w.neu.length ? `우호·불가침라 참전 확률이 낮은 상대 동맹: ${nm(w.neu)} (약 20%)\n` : '') + (w.myAllies.length ? `내 동맹 ${nm(w.myAllies)}은 일부만 참전합니다.` : ''); })())) { Sim.declareWar(g, p, o); toast(`${g.cs[o].name}에 선전포고했다.`, 'bad'); renderCard(); renderSide(); } break; }
+    case 'declare': { const o = +v; if (confirm((() => { const w = Sim.warPreview(g, p, o); const nm = l => l.map(x => g.cs[x].name).join(', '); return `${g.cs[o].name}에 선전포고하시겠습니까?\n\n상대 전력 ${w.foe.toFixed(0)} / 내 전력 ${w.mine.toFixed(0)}\n` + (w.allies.length ? `상대 동맹 ${w.allies.length}개국(${nm(w.allies)})이 높은 확률로 함께 참전합니다. 합계 전력 ${w.allyPow.toFixed(0)}, 상대 총합 ${(w.foe + w.allyPow).toFixed(0)}\n` : '참전할 상대 동맹국은 없습니다.\n') + (w.neu.length ? `우호·불가침라 참전 확률이 낮은 상대 동맹: ${nm(w.neu)} (약 20%)\n` : '') + (() => { const t = Sim.timing(g, p, o); return `침공 타이밍: ${Sim.TIMING_KO[t.level]} (전력비 ${t.ratio.toFixed(1)}배${t.why.length ? ', ' + t.why.join(', ') : ''})\n`; })() + (w.myAllies.length ? `내 동맹 ${nm(w.myAllies)}은 일부만 참전합니다.` : ''); })())) { Sim.declareWar(g, p, o); toast(`${g.cs[o].name}에 선전포고했다.`, 'bad'); renderCard(); renderSide(); } break; }
     case 'prop': { const [k, o] = v.split(':'); const r = Sim.propose(g, k, p, +o); toast(r.msg, r.ok ? 'ok' : 'bad'); renderCard(); break; }
     case 'aid': { const o = +v, amt = Math.max(100, Math.round(g.cs[p].treasury * 0.05)); if (Sim.aid(g, p, o, amt)) toast(`${g.cs[o].name}에 ${fmtM(amt)}를 지원했다.`, 'ok'); else toast('국고가 부족하다.', 'bad'); renderCard(); renderTop(); break; }
     case 'sanc': { const o = +v; if (g.sanc.some(s => s[0] === p && s[1] === o)) Sim.liftSanction(g, p, o); else Sim.sanction(g, p, o); renderCard(); break; }
@@ -499,7 +505,7 @@ function loop(ts) {
     while (acc >= 1 && n < 10 && !g.over && !g.pend) { for (const u of g.U) { prev.set(u.id, [u.x, u.y]); prevHp.set(u.id, u.hp); } Sim.step(g); for (const u of g.U) { const h = prevHp.get(u.id); if (h != null && u.hp < h - 0.4) flash.set(u.id, wall); } acc -= 1; n++; }
     if (acc > 1.5) acc = 1.5; if (n) { scanEvents(); fullAuto(g); }
   }
-  if (g && S.screen === 'play' && ts - lastUI > 700) { lastUI = ts; if (S.lens !== 'own') S.lv = null; renderTop(); renderSide(); renderToasts(); if (S.tab && !document.querySelector('#pop input:focus') && !(ptrDownRange())) renderPop(); if (S.card || S.unit) renderCard(); checkPend(); }
+  if (g && S.screen === 'play' && ts - lastUI > 700) { lastUI = ts; if (S.lens !== 'own') S.lv = null; renderTop(); renderSide(); renderToasts(); checkTiming(); if (S.tab && !document.querySelector('#pop input:focus') && !(ptrDownRange())) renderPop(); if (S.card || S.unit) renderCard(); checkPend(); }
   if (S.screen === 'play' && g && g.over && !$('#modal')) checkPend();
   draw(ts); requestAnimationFrame(loop);
 }
