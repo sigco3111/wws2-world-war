@@ -361,6 +361,7 @@ export function pickAutoTarget(G, i) { // 공략국 미지정: 가장 유망한 
 }
 export const NOVICE = { on: true, grace: 20 }; // 입문 보호: 유예 년수 (on:false로 끄기)
 export const WEAKFIRST = { on: true, untilStage: 3 }; // 약소국 육성 우선 (on:false로 끄기)
+export const RETREAT = { on: true, hp: 25 }; // 플레이어 부대 자동 후퇴 (on:false로 끄기)
 export const AUTOECON = { on: true, max: 0.4 }; // 강한 위임의 자동 투자·금리 (on:false로 끄기)
 export const AUTOREACH = { on: true }; // 위임 AI 시야 확장 (on:false로 끄기)
 export const tgtOf = G => { const T = G.tgt; return T != null && G.cs[T] && G.cs[T].alive ? T : (G.autoT != null && G.cs[G.autoT] && G.cs[G.autoT].alive ? G.autoT : null); };
@@ -391,6 +392,7 @@ function moveUnits(G) {
   for (const u of G.U) {
     const T = TYPES[u.t];
     if (u.ord) {
+      if (RETREAT.on && u.ord.k === 'attack' && u.hp < RETREAT.hp && u.o === G.player && G.deleg !== 'auto') { u.ord = null; u.arrived = false; note(G, `${unitName(u)}이(가) 손실이 커서 후퇴한다. (체력 ${Math.round(u.hp)}%)`, 'sys'); continue; } // 파괴되기 전 자동 후퇴
       const ta = DATA[u.ord.tid]; let tx = ta.ax, ty = ta.ay; if (u.ord.k === 'move' && u.ord.tid === u.h) { tx = u.hx; ty = u.hy; }
       if (u.ord.k === 'attack' && !T.ground) { // 원거리 부대는 사거리 내에 머물며 지원
         const d = Math.hypot(tx - u.x, ty - u.y); if (d <= T.range * 0.7) { u.arrived = true; continue; }
