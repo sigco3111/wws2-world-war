@@ -414,7 +414,7 @@ export function resolveEvent(G, choice) { const p = G.pend; if (!p) return; G.pe
 // ---------- 종료 ----------
 export function score(G, o) {
   const c = G.cs[o]; if (!c) return 0; const a = areaShare(G, o);
-  return Math.round(Math.sqrt(c.pop / 1e6) * 40 + Math.sqrt(c.gdp) * 0.25 + a * 6000 + power(G, o) * 0.5 + (c.capt || 0) * 25);
+  return Math.round(Math.sqrt(c.pop / 1e6) * 40 + Math.sqrt(c.gdp) * 0.25 + a * 12000 + power(G, o) * 0.5 + (c.capt || 0) * 60);
 }
 function checkEnd(G) {
   if (G.over) return; const p = G.player;
@@ -430,7 +430,7 @@ function checkEnd(G) {
 export function endGame(G, kind) { if (G.over) return; G.over = { kind, day: G.day, score: G.player != null ? score(G, G.player) : 0, area: G.player != null ? areaShare(G, G.player) : 0 }; note(G, kind === 'defeat' ? '패배했다.' : kind === 'collapse' ? '정부가 붕괴했다.' : kind === 'time' ? '시나리오 기간이 끝났다.' : kind === 'rank' ? '순위 목표를 달성했다!' : kind === 'nuclear' ? '핵전쟁으로 문명이 무너졌다.' : '승리했다!', 'end'); }
 
 export const rankOf = (G, o) => ranking(G).findIndex(x => x[0] === o) + 1;
-export const goalRank = G => G.challenge ? 1 : (G.rank0 || 99) <= 3 ? 1 : Math.max(1, Math.floor((G.rank0 || 99) / 2));
+export const goalRank = G => G.challenge ? 1 : (G.rank0 || 99) <= 3 ? G.rank0 || 1 : Math.ceil((G.rank0 || 99) * 0.7);
 export const goalText = G => G.challenge ? `기간 안에 영토 50% 이상, 또는 종료 시 세계 순위 1위` : `기간 안에 영토 25% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위)`;
 export function ranking(G) { const r = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) r.push([i, score(G, i)]); r.sort((a, b) => b[1] - a[1]); return r; }
 export { DATA, TOTAL_KM2, SCEN, BLOC_KO, LANDLOCKED, PTS_PER_M };
