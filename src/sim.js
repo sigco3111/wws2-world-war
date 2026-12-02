@@ -170,8 +170,30 @@ export function improve(G, a, b, kind) {
 export function sanction(G, a, b) { if (!G.sanc.some(s => s[0] === a && s[1] === b)) G.sanc.push([a, b]); addRel(G, a, b, -12); note(G, `${iga(G.cs[a].name)} ${G.cs[b].name}에 제재를 시작했다.`, 'dipl'); }
 export function liftSanction(G, a, b) { G.sanc = G.sanc.filter(s => !(s[0] === a && s[1] === b)); }
 export function napActive(G, a, b) { return G.cs[a].nap.some(n => n.id === b && n.until > G.day); }
+export const PROTECT = { cost: 10, cd: 180, minRel: 35, powMax: 0.6 }; // 보호령 편입: 비용(R0 배수), 쿨다운, 최소 관계, 상대 전력 상한(내 전력 대비)
+export const vassalsOf = (G, a) => Object.keys(G.vas || {}).filter(b => G.vas[b] === a && G.cs[b].alive).map(Number);
+export const influence = (G, a) => areaShare(G, a) + vassalsOf(G, a).reduce((s, v) => s + areaShare(G, v), 0);
+export function protectInfo(G, a, b) {
+  const A = G.cs[a], B = G.cs[b]; const cost = Math.round(A.R0 * PROTECT.cost); const left = Math.max(0, ((G.cd || {})['prot' + a] || 0) - G.day); let why = null;
+  if (a === b || !A.alive || !B.alive) why = '대상이 아니다'; else if (G.vas && G.vas[b] != null) why = '이미 다른 나라의 보호령이다'; else if (G.vas && G.vas[a] != null) why = '속국은 보호령을 둘 수 없다'; else if (atWar(G, a, b)) why = '교전 중에는 할 수 없다';
+  else if (left > 0) why = `쿨다운 ${left}일`; else if (rel(G, a, b) < PROTECT.minRel) why = `관계 ${PROTECT.minRel} 이상 필요 (현재 ${Math.round(rel(G, a, b))})`; else if (power(G, b) > power(G, a) * PROTECT.powMax) why = '상대 전력이 너무 강하다'; else if (A.treasury < cost) why = '국고가 부족하다';
+  return { cost, left, why };
+}
+export function protect(G, a, b) {
+  const inf = protectInfo(G, a, b); if (inf.why) return { ok: false, msg: inf.why };
+  G.cs[a].treasury -= inf.cost; G.cd = G.cd || {}; G.cd['prot' + a] = G.day + PROTECT.cd; G.vas = G.vas || {}; G.vas[b] = a;
+  if (!G.cs[a].al.includes(b)) G.cs[a].al.push(b); if (!G.cs[b].al.includes(a)) G.cs[b].al.push(a); addRel(G, a, b, 15);
+  note(G, `${iga(G.cs[b].name)} ${G.cs[a].name}의 보호령이 되었다.`, 'dipl'); return { ok: true, msg: `${G.cs[b].name}을 보호령으로 편입했다.` };
+}
+function vassalCheck(G) { for (const b of Object.keys(G.vas || {})) { const a = G.vas[b]; const bad = !G.cs[b].alive ? 'x' : !G.cs[a].alive || rel(G, a, +b) < 10 || G.cs[a].stab < 25 ? 'free' : null; if (bad) { delete G.vas[b]; if (bad === 'free') note(G, `${iga(G.cs[b].name)} ${G.cs[a].name}의 보호에서 벗어나 독립했다.`, 'dipl'); } else if (rnd(G) < 0.3) addRel(G, a, +b, 1); } }
+function autoProtect(G, p) { // 강한 위임: 약한 이웃과 관계를 쌓아 보호령으로 편입
+  const seen = new Set(); const me = G.cs[p]; if (G.vas && G.vas[p] != null) return; if (warsOf(G, p).length || me.treasury < me.R0 * PROTECT.cost * 1.5) return;
+  const cand = []; for (const t of NB[p].concat(SEA[p])) { const o = G.terr[t]; if (o === p || seen.has(o) || !G.cs[o].alive) continue; seen.add(o); if (G.vas && G.vas[o] != null) continue; if (atWar(G, p, o) || power(G, o) > power(G, p) * PROTECT.powMax) continue; cand.push(o); }
+  cand.sort((x, y) => areaShare(G, y) - areaShare(G, x));
+  for (const o of cand) { for (const k of ['envoy', 'culture']) if (rel(G, p, o) < PROTECT.minRel + 5) improve(G, p, o, k); if (protect(G, p, o).ok) return; }
+}
 export function canDeclare(G, a, b) {
-  if (a === b) return '자기 자신'; if (!G.cs[b].alive || !G.cs[a].alive) return '존재하지 않음';
+  if (a === b) return '자기 자신'; if (G.vas && (G.vas[b] === a || G.vas[a] === b)) return '속국 관계'; if (!G.cs[b].alive || !G.cs[a].alive) return '존재하지 않음';
   if (atWar(G, a, b)) return '이미 교전 중'; if (isAllied(G, a, b)) return '동맹국'; if (inTruce(G, a, b)) return '휴전 중';
   return null;
 }
@@ -388,6 +410,7 @@ function aiMilitary(G) {
 
 // ---------- 월간 ----------
 function monthly(G) {
+  vassalCheck(G); if (G.player != null && G.deleg === 'auto' && G.stance !== 'peace' && (G.stance === 'total' || G.stance === 'war' || G.stance === 'bal')) autoProtect(G, G.player);
   for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.98 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
   const sc = SCEN[G.scenario];
   const warCount = G.W.length;
@@ -493,7 +516,7 @@ function checkEnd(G) {
   if (p != null) {
     const a = areaShare(G, p); if (!G.cs[p].alive) return endGame(G, 'defeat');
     if (G.rank0 == null) { G.rank0 = rankOf(G, p); G.area0 = a; }
-    if (a >= goalArea(G)) return endGame(G, 'hegemony');
+    if (influence(G, p) >= goalArea(G)) return endGame(G, 'hegemony');
     if (a >= 0.999 || G.cs.every((c, i) => !c.alive || i === p || false)) return endGame(G, 'conquest');
     if (G.cs[p].stab <= 0) return endGame(G, 'collapse');
   } else { const owners = new Set(G.terr.filter((t, i) => playable(i))); if (owners.size === 1) return endGame(G, 'conquest'); }
@@ -502,9 +525,9 @@ function checkEnd(G) {
 export function endGame(G, kind) { if (G.over) return; G.over = { kind, day: G.day, score: G.player != null ? score(G, G.player) : 0, area: G.player != null ? areaShare(G, G.player) : 0 }; note(G, kind === 'defeat' ? '패배했다.' : kind === 'collapse' ? '정부가 붕괴했다.' : kind === 'time' ? '시나리오 기간이 끝났다.' : kind === 'rank' ? '순위 목표를 달성했다!' : kind === 'nuclear' ? '핵전쟁으로 문명이 무너졌다.' : '승리했다!', 'end'); }
 
 export const rankOf = (G, o) => ranking(G).findIndex(x => x[0] === o) + 1;
-export const CHALLENGE = { useRank: false, k: [1.4, 2, 1.2, 2], area: [0.08, 0.15, 0.3, 0.5], f: [0.8, 0.45, 0.3, 0] }; // 난이도별 도전 목표(입문·보통·어려움·극한). 되돌리려면 area를 0.5, f를 0으로
-export const goalArea = G => G.challenge ? (CHALLENGE.useRank ? CHALLENGE.area[G.diff] ?? 0.5 : Math.min(0.5, (G.area0 || 0.001) * (CHALLENGE.k[G.diff] ?? 2))) : 0.25;
+export const CHALLENGE = { useRank: false, useWorld: false, world: [0.008, 0.015, 0.15, 0.25], k: [1.4, 2, 1.2, 2], area: [0.08, 0.15, 0.3, 0.5], f: [0.8, 0.45, 0.3, 0] }; // 난이도별 도전 목표(입문·보통·어려움·극한). 되돌리려면 area를 0.5, f를 0으로
+export const goalArea = G => G.challenge ? (CHALLENGE.useRank ? CHALLENGE.area[G.diff] ?? 0.5 : CHALLENGE.useWorld ? CHALLENGE.world[G.diff] ?? 0.2 : Math.min(0.5, (G.area0 || 0.001) * (CHALLENGE.k[G.diff] ?? 2))) : 0.25;
 export const goalRank = G => G.challenge ? ((G.rank0 || 99) <= 4 ? (G.diff === 2 ? Math.ceil(G.rank0 * 0.5) : 1) : Math.max(1, Math.ceil((G.rank0 || 99) * (CHALLENGE.f[G.diff] ?? 0)))) : (G.rank0 || 99) <= 3 ? G.rank0 || 1 : Math.ceil((G.rank0 || 99) * (G.diff === 0 ? 0.85 : 0.7));
-export const goalText = G => G.challenge && !CHALLENGE.useRank ? `기간 안에 시작 영토의 ${CHALLENGE.k[G.diff] ?? 2}배 (${(goalArea(G) * 100).toFixed(2)}%) 이상 확보` : `기간 안에 영토 ${Math.round(goalArea(G) * 100)}% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위${G.diff === 0 && !G.challenge ? ', 입문 완화' : ''})`;
+export const goalText = G => G.challenge && !CHALLENGE.useRank ? `기간 안에 영향권(영토+보호령) 세계 ${(goalArea(G) * 100).toFixed(2)}% 이상${CHALLENGE.useWorld ? '' : ` (시작의 ${CHALLENGE.k[G.diff] ?? 2}배)`}` : `기간 안에 영토 ${Math.round(goalArea(G) * 100)}% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위${G.diff === 0 && !G.challenge ? ', 입문 완화' : ''})`;
 export function ranking(G) { const r = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) r.push([i, score(G, i)]); r.sort((a, b) => b[1] - a[1]); return r; }
 export { DATA, TOTAL_KM2, SCEN, BLOC_KO, LANDLOCKED, PTS_PER_M };
