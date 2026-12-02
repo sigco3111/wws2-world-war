@@ -249,13 +249,15 @@ export function timing(G, a, d) { // 침공 적기 판정
 }
 function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
   const cs = G.cs[i], T = G.tgt, st = G.stance || 'bal'; const mul = { peace: 0.6, bal: 1.5, war: 2, total: 0 }[st] || 0; if (!mul) return;
-  if (!atWar(G, i, T) && rnd(G) < 0.1 * mul && cs.treasury > cs.R0 * 4) {
+  if (!atWar(G, i, T) && rnd(G) < 0.1 * mul && cs.treasury > cs.R0 * 1.5) {
     const circle = new Set(G.cs[T].al.concat(NB[T], SEA[T])); circle.delete(i); circle.delete(T);
     const cand = [...circle].filter(x => G.cs[x].alive && !atWar(G, i, x) && rel(G, i, x) < 40 && rel(G, i, x) > -60);
     cand.sort((p, q) => (G.cs[T].al.includes(p) ? -1e4 : 0) + rel(G, i, p) - (G.cs[T].al.includes(q) ? -1e4 : 0) - rel(G, i, q));
-    for (const x of cand) { let did = false; for (const k of ['summit', 'culture', 'envoy', 'gift']) { if (cs.treasury > cs.R0 * (did ? 8 : 4) && improve(G, i, x, k).ok) { did = true; } } if (rel(G, i, x) >= 12 && !napActive(G, i, x) && !isAllied(G, i, x)) propose(G, 'nap', i, x); if (did) break; }
+    for (const x of cand) { let did = false; for (const k of ['envoy', 'culture', 'summit', 'gift']) { if (k === 'gift' && cs.treasury < cs.R0 * 12) continue; if (cs.treasury > cs.R0 * (did ? 6 : 1.5) && improve(G, i, x, k).ok) { did = true; } } if (rel(G, i, x) >= 12 && !napActive(G, i, x) && !isAllied(G, i, x)) propose(G, 'nap', i, x); if (did) break; }
   }
-  { const thr = { bal: 2.2, war: 1.8, total: 1.4 }[st]; if (thr && !warsOf(G, i).length && !canDeclare(G, i, T) && rnd(G) < 0.04) { const t = timing(G, i, T); if (t.level === 'good' && t.ratio >= thr) declareWar(G, i, T); } }
+  { const yrs = Math.max(0, (G.day - (G.tgtSince || 0)) / 365); const thr = ({ bal: 2.2, war: 1.8, total: 1.4 }[st] || 0) * Math.max(0.75, 1 - 0.06 * yrs);
+    if (thr && !warsOf(G, i).length && !canDeclare(G, i, T) && rnd(G) < 0.04) { const t = timing(G, i, T); if (t.ratio >= Math.max(thr, 1.5) && t.level !== "risk") declareWar(G, i, T); }
+    if (yrs >= 3 && G.day - (G.tgtNote || -9999) > 730 && !warsOf(G, i).length) { const t = timing(G, i, T); if (t.ratio < 0.6) { G.tgtNote = G.day; let best = null, bs = 0; for (const x of NB[i].concat(SEA[i])) { const o = G.terr[x]; if (o === i || o === T || !G.cs[o].alive || canDeclare(G, i, o)) continue; const r = timing(G, i, o).ratio; if (r > bs) { bs = r; best = o; } } note(G, `공략 보류: ${G.cs[T].name}은 동맹까지 합친 전력이 너무 크다.` + (best != null && bs >= 1.8 ? ` 대안 공략국 추천: ${G.cs[best].name}(전력비 ${bs.toFixed(1)}배).` : ' 외교·증강을 계속한다.'), 'sys'); } } }
 }
 export function step(G) {
   if (G.over) return; G.day++;
@@ -435,6 +437,10 @@ function aiEconomy(G, i) {
   const base = cs.bud.mil; const dflt = Math.max(0.02, Math.min(0.7, DATA[i].mil / Math.max(1, DATA[i].gdp * cs.tax)));
   let want = war ? Math.min(0.45, dflt * 1.8 + 0.05) : dflt; if (i === G.player) want = Math.min(0.6, want * stOf(G).mil[war ? 1 : 0]);
   cs.bud.mil = round2(base + (want - base) * 0.2); cs.bud.rd = war ? 0.05 : 0.06; cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd);
+  if (i === G.player && G.deleg === 'auto' && G.tgt != null && G.cs[G.tgt] && G.cs[G.tgt].alive && G.stance !== 'peace' && !war && cs.stab >= 55) { // 공략국 지정: 전력 증강
+    const bm = G.stance === 'total' ? 0.55 : G.stance === 'war' ? 0.48 : 0.4; cs.bud.mil = round2(cs.bud.mil + (Math.max(cs.bud.mil, bm) - cs.bud.mil) * 0.3); cs.bud.rd = 0.08; cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd); if (cs.tech[0] < 5) cs.rsel = 0;
+    if (cs.treasury > cs.R0 * 10 && !G.pend) { const sz = cs.treasury * 0.15 / (120 * TYPES.inf.cost); if (sz > 0.05) recruit(G, i, 'inf', Math.min(sz, 3)); }
+  }
   if (i === G.player && G.deleg === 'auto') { // 강한 위임: 세율·안정 관리
     if (cs.stab < 50) { cs.tax = Math.max(0.15, round2(cs.tax - 0.01)); cs.bud.mil = Math.min(cs.bud.mil, 0.3); cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd); }
     else if (cs.stab > 78 && cs.treasury < cs.R0 * 3) cs.tax = Math.min(0.3, round2(cs.tax + 0.01));

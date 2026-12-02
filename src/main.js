@@ -458,7 +458,7 @@ function act(a, v) {
     case 'tab': { const k0 = cam.k, tx = cam.x + (ins.l - ins.r) / (2 * k0), ty = cam.y + (ins.t - ins.b) / (2 * k0); S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); setInsets(); goView(tx, ty, k0, 0.35); break; }
     case 'stance': g.stance = v; setAggr(g); renderPop(); toast(`AI 성향: ${Sim.STANCE[v].ko}`, 'ok'); break;
     case 'tgtpause': S.tgtPause = S.tgtPause === false; toast(S.tgtPause === false ? '적기 자동 일시정지를 껐다.' : '적기가 되면 알림과 함께 자동 일시정지한다.', 'ok'); renderCard(); break;
-    case 'settgt': { const o = +v; g.tgt = g.tgt === o ? null : o; S.tgtLv = null; toast(g.tgt != null ? `${g.cs[o].name}을 공략국으로 지정했다. 강한 전권일 때 AI가 주변국 외교를 맡는다.` : '공략국 지정을 해제했다.', 'ok'); renderCard(); break; }
+    case 'settgt': { const o = +v; g.tgt = g.tgt === o ? null : o; g.tgtSince = g.day; S.tgtLv = null; toast(g.tgt != null ? `${g.cs[o].name}을 공략국으로 지정했다. 강한 전권일 때 AI가 주변국 외교를 맡는다.` : '공략국 지정을 해제했다.', 'ok'); renderCard(); break; }
     case 'relmenu': relModal(+v); break;
     case 'imp': { const [k, o] = v.split(':'); const r = Sim.improve(g, p, +o, k); toast(r.msg, r.ok ? 'ok' : 'bad'); relModal(+o); renderTop(); renderCard(); break; }
     case 'lens': S.lens = v; S.lv = null; renderPop(); break;
