@@ -16,6 +16,7 @@ export const TYPES = {
   sf: { ko: '특수전', suf: '특수전여단', att: 0.7, def: 0.7, spd: 4.5, cost: 6, ground: 1 },
 };
 export const STANCE = { peace: { ko: '평화', aggr: 0, th: 1e9, mil: [0.8, 1.3], nuke: 0 }, bal: { ko: '균형', aggr: 0.3, th: 1.8, mil: [1, 1], nuke: 1 }, war: { ko: '호전', aggr: 0.7, th: 1.2, mil: [1.4, 1.4], nuke: 2 }, total: { ko: '총력전', aggr: 1.2, th: 0.9, mil: [1.8, 1.8], nuke: 6 } };
+export const DIFF_MUL = [0.85, 1, 1.15, 1.3];
 export const stOf = G => STANCE[G.stance] || STANCE.bal;
 export const TECH = [['land', '육군'], ['sea', '해군'], ['air', '공군'], ['eco', '경제']];
 const LANDLOCKED = new Set('AF AD AM AT AZ BY BT BO BW BF BI CF TD CZ SZ ET HU XK LA LS LI LU MW ML MD MN NP MK NE PY RW SM RS SK SS CH TJ TM UG UZ VA ZM ZW KZ KG'.split(' '));
@@ -246,17 +247,17 @@ function fronts(G) {
     const dSide = sideOf(w, def), aSide = dSide === 'A' ? 'D' : 'A';
     let A = 0, D = 0, aAir = 0, dAir = 0; const atk = [], dfn = [];
     for (const u of G.U) {
-      const T = TYPES[u.t], sd = sideOf(w, u.o); if (!sd) continue; const eff = u.sz * u.hp / 100 * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.08);
+      const T = TYPES[u.t], sd = sideOf(w, u.o); if (!sd) continue; const eff = u.sz * u.hp / 100 * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.08) * (G.player != null && u.o !== G.player ? DIFF_MUL[G.diff] || 1 : 1);
       if (sd === aSide) { if (u.ord && u.ord.k === 'attack' && u.ord.tid === tid && (u.arrived || !T.ground)) { const p = eff * T.att * (u.t === 'sf' ? 1 : 1); A += p; atk.push(u); if (u.t === 'air') aAir += eff; } }
       else { const d = Math.hypot(u.x - ta.ax, u.y - ta.ay); if (d < 30) { const p = eff * T.def; D += p; dfn.push(u); if (u.t === 'air') dAir += eff; } else if (!u.ord && TYPES[u.t].ground && d < 260 && G.terr[u.h] === def) { const p = eff * T.def * 0.25 * (1 / (1 + d / 90)); D += p; dfn.push(u); } else if (T.range && d < T.range && !T.sea) { D += eff * T.att * 0.3; if (u.t === 'air') dAir += eff * 0.4; } }
     }
     // 수비대·지형·요새
-    const gar = 0.9 + 1.8 * Math.sqrt(DATA[tid].pop / 1e6) * (0.5 + G.cs[def].stab / 200); D += gar; const fort = 1.25 + (G.cs[def].tech[0]) * 0.03;
+    const gar = 0.9 + 1.8 * Math.sqrt(DATA[tid].pop / 1e6) * (0.5 + G.cs[def].stab / 200); D += gar + power(G, def) * 0.22 * (G.player != null && def !== G.player ? DIFF_MUL[G.diff] || 1 : 1); const fort = 1.25 + (G.cs[def].tech[0]) * 0.03;
     const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort;
     f.A = A; f.D = D;
     if (A <= 0) { f.prog = Math.max(0, f.prog - 0.03); if (f.prog <= 0 && !G.U.some(u => u.ord && u.ord.tid === tid && u.ord.k === 'attack')) G.F.splice(G.F.indexOf(f), 1); continue; }
     const r = A / (A + D); const sup = 1;
-    f.prog += (r - 0.5) * 0.055 / (1 + Math.sqrt(DATA[tid].km2) / 500) * Math.min(1.5, 0.5 + A / (D + 1)); if (f.prog < 0) f.prog = 0;
+    f.prog += (r - 0.5) * 0.034 / (1 + Math.sqrt(DATA[tid].km2) / 500) * Math.min(1.5, 0.5 + A / (D + 1)); if (f.prog < 0) f.prog = 0;
     // 손실
     const lossA = 2.4 * (D / (A + D)) * 1.0, lossD = 2.2 * (A / (A + D));
     for (const u of atk) { u.hp -= lossA * (0.6 + 0.8 / (1 + u.sz * 0.1)) * (u.t === 'air' ? 0.7 : 1); u.xp += 0.2; }
@@ -388,7 +389,7 @@ function aiEconomy(G, i) {
   if (cs.treasury > cs.R0 * 8 && war) { const sz = cs.treasury * 0.2 / (120 * TYPES.inf.cost); const mine = G.U.filter(u => u.o === i && u.ord == null); if (mine.length) { const u = mine[0]; u.sz += sz * 0.5; cs.pts += sz * 0.5; cs.treasury *= 0.8; } }
 }
 function hist(G) {
-  const row = { d: G.day, p: G.player != null ? G.player : -1 };
+  const row = { d: G.day, p: G.player != null ? G.player : -1, w: G.W.length, n: G.cs.reduce((a, c) => a + (c.alive ? 1 : 0), 0) };
   const top = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) top.push([i, G.cs[i].gdp]);
   if (G.player != null) { row.g = G.cs[G.player].gdp; row.m = power(G, G.player); row.a = areaShare(G, G.player); row.s = G.cs[G.player].stab; } G.hist.push(row); if (G.hist.length > 400) G.hist.shift();
 }
@@ -419,13 +420,17 @@ function checkEnd(G) {
   if (G.over) return; const p = G.player;
   if (p != null) {
     const a = areaShare(G, p); if (!G.cs[p].alive) return endGame(G, 'defeat');
-    if (G.goal === 'hegemony' && a >= 0.5) return endGame(G, 'hegemony');
+    if (G.rank0 == null) G.rank0 = rankOf(G, p);
+    if (a >= (G.challenge ? 0.5 : 0.25)) return endGame(G, 'hegemony');
     if (a >= 0.999 || G.cs.every((c, i) => !c.alive || i === p || false)) return endGame(G, 'conquest');
     if (G.cs[p].stab <= 0) return endGame(G, 'collapse');
   } else { const owners = new Set(G.terr.filter((t, i) => playable(i))); if (owners.size === 1) return endGame(G, 'conquest'); }
-  if (G.day >= G.endDay) endGame(G, 'time');
+  if (G.day >= G.endDay) { if (p != null && G.cs[p].alive && rankOf(G, p) <= goalRank(G)) return endGame(G, 'rank'); endGame(G, 'time'); }
 }
-export function endGame(G, kind) { if (G.over) return; G.over = { kind, day: G.day, score: G.player != null ? score(G, G.player) : 0, area: G.player != null ? areaShare(G, G.player) : 0 }; note(G, kind === 'defeat' ? '패배했다.' : kind === 'collapse' ? '정부가 붕괴했다.' : kind === 'time' ? '시나리오 기간이 끝났다.' : kind === 'nuclear' ? '핵전쟁으로 문명이 무너졌다.' : '승리했다!', 'end'); }
+export function endGame(G, kind) { if (G.over) return; G.over = { kind, day: G.day, score: G.player != null ? score(G, G.player) : 0, area: G.player != null ? areaShare(G, G.player) : 0 }; note(G, kind === 'defeat' ? '패배했다.' : kind === 'collapse' ? '정부가 붕괴했다.' : kind === 'time' ? '시나리오 기간이 끝났다.' : kind === 'rank' ? '순위 목표를 달성했다!' : kind === 'nuclear' ? '핵전쟁으로 문명이 무너졌다.' : '승리했다!', 'end'); }
 
+export const rankOf = (G, o) => ranking(G).findIndex(x => x[0] === o) + 1;
+export const goalRank = G => G.challenge ? 1 : (G.rank0 || 99) <= 3 ? 1 : Math.max(1, Math.floor((G.rank0 || 99) / 2));
+export const goalText = G => G.challenge ? `기간 안에 영토 50% 이상, 또는 종료 시 세계 순위 1위` : `기간 안에 영토 25% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위)`;
 export function ranking(G) { const r = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) r.push([i, score(G, i)]); r.sort((a, b) => b[1] - a[1]); return r; }
 export { DATA, TOTAL_KM2, SCEN, BLOC_KO, LANDLOCKED, PTS_PER_M };

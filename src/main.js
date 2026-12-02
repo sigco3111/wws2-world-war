@@ -10,7 +10,7 @@ const ST = { own: '#7fb0d0', ally: '#86b896', hostile: '#d98a7c', neutral: '#a8a
 const SPEEDS = [0, 2, 6, 16, 40], SPLBL = ['', '1×', '3×', '8×', '20×'];
 const CONT = { all: '전체', Asia: '아시아', Europe: '유럽', Africa: '아프리카', 'North America': '북아메리카', 'South America': '남아메리카', Oceania: '오세아니아' };
 const DIFF = ['입문', '보통', '어려움', '극한'];
-const KIND_KO = { hegemony: '패권 달성', conquest: '세계 정복', time: '기간 종료', defeat: '패배', collapse: '정부 붕괴', nuclear: '핵전쟁' };
+const KIND_KO = { hegemony: '패권 달성', rank: '순위 목표 달성', conquest: '세계 정복', time: '기간 종료', defeat: '패배', collapse: '정부 붕괴', nuclear: '핵전쟁' };
 const $ = s => document.querySelector(s);
 const r2 = x => Math.round(x * 100) / 100;
 const hashN = n => { let h = (n * 2654435761) >>> 0; return h % 1000; };
@@ -24,7 +24,7 @@ const diffOf = i => { const c = DATA[i]; const sc = c.gdp / 1e6 * 3 + c.mil / 1e
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
 
 // ---------- 상태 ----------
-const S = { screen: 'select', mobile: false, sel: BY_I2.KR, filter: 'all', q: '', scen: 'modern', diff: 1, mode: 'normal', seed: '', G: null, speed: 2, tab: null, unit: null, card: null, hover: null, spectate: false, toasts: [], lastEv: null, roamT: 0 };
+const S = { screen: 'select', mobile: false, sel: BY_I2.KR, filter: 'all', q: '', scen: 'modern', diff: 1, mode: 'normal', seed: '', G: null, speed: 2, tab: null, lens: 'own', wq: '', wall: false, lv: null, unit: null, card: null, hover: null, spectate: false, toasts: [], lastEv: null, roamT: 0 };
 const G = () => S.G;
 const mine = () => S.G && S.G.player;
 const cam = { x: W / 2, y: H / 2, k: 1 };
@@ -87,7 +87,7 @@ function draw(t) {
   for (let i = 0; i < N; i++) {
     const P = paths[i]; if (!P.p || !vis(i)) continue;
     if (sel || !g) { ctx.fillStyle = i === S.sel && sel ? 'hsl(40,30%,30%)' : `hsl(210,6%,${13 + hashN(i) % 7}%)`; }
-    else { const o = g.terr[i]; ctx.fillStyle = fills[o] || (fills[o] = ownerFill(o)); }
+    else { const o = g.terr[i]; ctx.fillStyle = fills[o] || (fills[o] = S.lens !== 'own' ? lensFill(g, o) : ownerFill(o)); }
     ctx.fill(P.p);
     if (sel && !matches(i) && i !== S.sel) { ctx.fillStyle = 'rgba(3,4,5,.7)'; ctx.fill(P.p); }
   }
@@ -238,7 +238,7 @@ function setupModal(spectate) {
   modal(`<div class="ph"><span class="ser">${spectate ? '관전 설정' : esc(c.ko) + ' · 게임 설정'}</span><button data-a="close">닫기</button></div><div class="mbody">
   <div class="lbl">시나리오</div><div class="seg" id="s-sc">${Object.values(SCEN).map(s => `<button data-a="scen" data-v="${s.id}" class="${S.scen === s.id ? 'on' : ''}">${s.ko}</button>`).join('')}</div><p class="dim sm">${esc(sc.desc)}</p>
   ${spectate ? '' : `<div class="lbl">난이도</div><div class="seg">${DIFF.map((d, i) => `<button data-a="diff" data-v="${i}" class="${S.diff === i ? 'on' : ''}">${d}</button>`).join('')}</div>
-  <div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (영토 50%)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (세계 정복)</button></div>`}
+  <div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (영토 25% 또는 순위 목표)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (영토 50% 또는 1위)</button></div>`}
   <div class="lbl">시드 <span class="dim">같은 시드는 같은 전개로 시작합니다</span></div><div class="seedrow"><input id="seed" type="search" value="${esc(S.seed)}" maxlength="24"><button data-a="reseed">새 시드</button></div>
   <div class="btns2"><button class="pri" data-a="${spectate ? 'startwatch' : 'start'}">${spectate ? '관전 시작' : '시작'}</button><button data-a="copylink">시드 링크 복사</button></div></div>`);
   $('#seed').addEventListener('input', e => { S.seed = e.target.value.trim() || S.seed; });
@@ -284,21 +284,21 @@ function afterLoad(spectate) {
 function takeover(o) { const g = G(); g.player = o; g.cs[o].aggr = 0; g.deleg = false; S.spectate = false; S.speed = 2; S.card = null; render(); toast(`${DATA[o].ko}에 개입했습니다.`, 'ok'); }
 function toSelect() { S.screen = 'select'; S.G = null; S.unit = null; S.card = null; closeModal(); setInsets(); viewTerr(S.sel, 0.01); ui.innerHTML = ''; render(); }
 const ACH = [
-  { id: 'win', ko: '첫 승리', desc: '어떤 나라로든 승리한다.' }, { id: 'hegemony', ko: '패권', desc: '세계 영토의 절반을 차지한다.' }, { id: 'conquest', ko: '세계 정복', desc: '도전 모드를 클리어한다.' },
+  { id: 'win', ko: '첫 승리', desc: '어떤 나라로든 승리한다.' }, { id: 'hegemony', ko: '패권', desc: '목표 영토(일반 25%, 도전 50%)를 달성한다.' }, { id: 'conquest', ko: '세계 정복', desc: '도전 모드를 클리어한다.' },
   { id: 'small', ko: '약소국의 반란', desc: 'GDP가 작은 나라(1000억 달러 미만)로 승리한다.' }, { id: 'survivor', ko: '버텨낸 자', desc: '기간 종료까지 살아남는다.' },
   { id: 'cold', ko: '냉전의 승자', desc: '냉전 시나리오에서 승리한다.' }, { id: 'ww2', ko: '대전의 승자', desc: '2차대전 시나리오에서 승리한다.' }, { id: 'ww1', ko: '유럽의 불꽃', desc: '1차대전 시나리오에서 승리한다.' },
   { id: 'nuclear', ko: '인류의 겨울', desc: '핵전쟁으로 문명이 끝난다. (달성하지 않는 편이 좋습니다)' }, { id: 'warlord', ko: '전쟁광', desc: '한 판에서 10개 이상의 영토를 점령한다.' },
 ];
 function finishRun() {
-  const g = G(), o = g.over, p = g.player; if (p == null || g.logged) return; g.logged = 1; const win = o.kind === 'hegemony' || o.kind === 'conquest';
+  const g = G(), o = g.over, p = g.player; if (p == null || g.logged) return; g.logged = 1; const win = ['hegemony', 'conquest', 'rank'].includes(o.kind);
   const runs = store.get('wws2.runs', []); runs.unshift({ c: DATA[p].ko, sc: SCEN[g.scenario].ko, kind: KIND_KO[o.kind], score: o.score, date: new Date().toLocaleDateString('ko-KR') }); store.set('wws2.runs', runs.slice(0, 40));
   const ach = store.get('wws2.ach', {}), got = []; const give = id => { if (!ach[id]) { ach[id] = Date.now(); got.push(ACH.find(a => a.id === id).ko); } };
-  if (win) { give('win'); const cl = store.get('wws2.cleared', {}); cl[DATA[p].i2] = 1; store.set('wws2.cleared', cl); if (o.kind === 'hegemony') give('hegemony'); if (o.kind === 'conquest') give('conquest'); if (DATA[p].gdp < 1e5) give('small'); if (['cold', 'ww2', 'ww1'].includes(g.scenario)) give(g.scenario); }
+  if (win) { give('win'); const cl = store.get('wws2.cleared', {}); cl[DATA[p].i2] = 1; store.set('wws2.cleared', cl); if (o.kind === 'hegemony') give('hegemony'); if (o.kind === 'conquest' || g.challenge) give('conquest'); if (DATA[p].gdp < 1e5) give('small'); if (['cold', 'ww2', 'ww1'].includes(g.scenario)) give(g.scenario); }
   if (o.kind === 'time' && g.cs[p].alive) give('survivor'); if (o.kind === 'nuclear') give('nuclear'); if ((g.cs[p].capt || 0) >= 10) give('warlord');
   store.set('wws2.ach', ach); g._got = got;
 }
 function endModal() {
-  const g = G(), o = g.over; finishRun(); const win = o.kind === 'hegemony' || o.kind === 'conquest', p = g.player;
+  const g = G(), o = g.over; finishRun(); const win = ['hegemony', 'conquest', 'rank'].includes(o.kind), p = g.player;
   const rk = Sim.ranking(g).slice(0, 8);
   modal(`<div class="ph"><span class="ser ${win ? 'br' : ''}">${win ? '승리' : o.kind === 'time' ? '시나리오 종료' : '패배'} · ${KIND_KO[o.kind]}</span></div><div class="mbody">
   ${p != null ? `<div class="kv"><span class="dim">점수</span><b>${o.score}</b></div><div class="kv"><span class="dim">보유 영토</span><b>${(o.area * 100).toFixed(1)}%</b></div><div class="kv"><span class="dim">경과</span><b>${Sim.dateStr(g, 0)} → ${Sim.dateStr(g, o.day)}</b></div><div class="kv"><span class="dim">점령한 영토</span><b>${g.cs[p].capt || 0}</b></div>` : ''}
@@ -308,7 +308,7 @@ function endModal() {
 }
 
 // ---------- 화면: 플레이 ----------
-const TABS = [['state', '국정'], ['mil', '군사'], ['dip', '외교'], ['res', '연구'], ['rec', '기록']];
+const TABS = [['state', '국정'], ['mil', '군사'], ['dip', '외교'], ['res', '연구'], ['world', '세계'], ['rec', '기록']];
 function renderPlay() {
   if (!$('#top')) {
     ui.innerHTML = `<div id="top" class="pe"></div><div id="axes" class="panel pe"></div><div id="chron" class="panel pe"></div><div id="toasts"></div><div id="card" class="panel pe" style="display:none"></div><div id="pop" class="panel pe" style="display:none"></div><div id="tabs" class="pe"></div>`;
@@ -328,8 +328,50 @@ function renderSide() {
 }
 function renderTabs() { $('#tabs').innerHTML = TABS.map(([k, v]) => `<button data-a="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}">${v}</button>`).join(''); }
 const bar = (v, max = 1) => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, v / max * 100))}%"></i></div>`;
+
+// ---------- 세계 현황 ----------
+const LENS = [['own', '소유'], ['score', '국력 점수'], ['area', '영토'], ['gdp', 'GDP'], ['pow', '군사력'], ['stab', '안정도'], ['war', '전쟁']];
+const lensRaw = (g, o, k) => { const c = g.cs[o]; return k === 'score' ? Sim.score(g, o) : k === 'area' ? Sim.areaShare(g, o) * 100 : k === 'gdp' ? c.gdp : k === 'pow' ? Sim.power(g, o) : k === 'stab' ? c.stab : 0; };
+const lensFmt = (k, v) => k === 'area' ? v.toFixed(2) + '%' : k === 'gdp' ? fmtM(v) : k === 'stab' ? Math.round(v) : k === 'pow' ? v.toFixed(1) : Math.round(v);
+function lensCalc() {
+  const g = G(), k = S.lens; if (!g || k === 'own' || k === 'war') { S.lv = null; return; }
+  const raw = new Float64Array(N), tv = new Float64Array(N); let mn = 1e18, mx = -1e18, rmn = 1e18, rmx = -1e18;
+  for (let i = 0; i < N; i++) { if (!g.cs[i].alive) continue; const v = lensRaw(g, i, k); raw[i] = v; const x = k === 'stab' ? v : Math.log10(1 + Math.max(0, v) * (k === 'area' ? 100 : 1)); tv[i] = x; mn = Math.min(mn, x); mx = Math.max(mx, x); rmn = Math.min(rmn, v); rmx = Math.max(rmx, v); }
+  S.lv = { tv, mn, mx, rmn, rmx, k };
+}
+function lensFill(g, o) {
+  if (!g.cs[o].alive) return '#0b0e10';
+  if (S.lens === 'war') return Sim.warsOf(g, o).length ? 'hsl(8,46%,30%)' : o === g.player ? FILL.own : 'hsl(210,7%,14%)';
+  if (!S.lv) lensCalc(); const L = S.lv; if (!L) return ownerFill(o); const x = (L.tv[o] - L.mn) / ((L.mx - L.mn) || 1);
+  return `hsl(${S.lens === 'stab' ? 8 + x * 130 : 40},${18 + x * 42}%,${9 + x * 45}%)`;
+}
+function spark(vals, w, h, col) {
+  if (vals.length < 2) return `<div class="dim sm">기록이 쌓이는 중</div>`; const mn = Math.min(...vals), mx = Math.max(...vals), r = (mx - mn) || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - 2 - (v - mn) / r * (h - 4)).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function worldHTML(g, p) {
+  const alive = []; for (let i = 0; i < N; i++) if (g.cs[i].alive) alive.push(i);
+  const atw = alive.filter(i => Sim.warsOf(g, i).length).length;
+  const kpi = [['생존국', alive.length], ['교전국', atw], ['진행 중 전쟁', g.W.length], ['핵 사용', g.nukes]].map(([a, b]) => `<div class="kp"><b>${b}</b><span>${a}</span></div>`).join('');
+  const chips = LENS.map(([k, t]) => `<button data-a="lens" data-v="${k}" class="${S.lens === k ? 'on' : ''}">${t}</button>`).join('');
+  if (!S.lv && S.lens !== 'own' && S.lens !== 'war') lensCalc();
+  let legend = ''; if (S.lens === 'own') legend = '<small class="dim">파랑 내 나라 · 초록 동맹 · 붉은색 교전 중 · 회색 중립</small>'; else if (S.lens === 'war') legend = '<small class="dim">붉은색 교전 중인 나라 · 어두운 색 평시</small>'; else if (S.lv) legend = `<div class="lg"><i class="${S.lens === 'stab' ? 'st' : ''}"></i></div><div class="lgl"><small>${lensFmt(S.lens, S.lv.rmn)}</small><small class="dim">${S.lens === 'stab' ? '낮음 → 높음' : '로그 눈금'}</small><small>${lensFmt(S.lens, S.lv.rmx)}</small></div>`;
+  const ar = alive.map(i => [i, Sim.areaShare(g, i)]).sort((a, b) => b[1] - a[1]); const top = ar.slice(0, 8); const rest = 1 - top.reduce((s, x) => s + x[1], 0);
+  const cols = ['#b8964f', '#7fb0d0', '#8aa68a', '#c98a7c', '#a58fc0', '#c9b27a', '#6f8f9a', '#9a7a5a'];
+  const stack = `<div class="stk">${top.map(([i, a], n) => `<i style="width:${a * 100}%;background:${cols[n]}" title="${esc(g.cs[i].name)}"></i>`).join('')}<i style="width:${rest * 100}%;background:#2a3036"></i></div><div class="stl">${top.map(([i, a], n) => `<span data-a="goto" data-v="${i}"><i style="background:${cols[n]}"></i>${esc(g.cs[i].name)} ${(a * 100).toFixed(1)}%</span>`).join('')}<span><i style="background:#2a3036"></i>기타 ${(rest * 100).toFixed(1)}%</span></div>`;
+  const H = g.hist; const sp = (k, t, col, f) => `<div class="sp"><div class="t"><span>${t}</span><b>${H.length ? f(H[H.length - 1][k]) : ''}</b></div>${spark(H.map(r => r[k]), 200, 34, col)}</div>`;
+  const mine = p != null ? `<div class="pr"><div class="g"><b>내 나라 추이</b></div></div><div class="spg">${sp('g', 'GDP', '#b8964f', fmtM)}${sp('m', '전력', '#7fb0d0', v => v.toFixed(1))}${sp('a', '영토', '#8aa68a', v => (v * 100).toFixed(2) + '%')}${sp('s', '안정도', '#c98a7c', v => Math.round(v))}</div>` : '';
+  const world = `<div class="pr"><div class="g"><b>세계 추이</b></div></div><div class="spg">${sp('w', '진행 중 전쟁', '#c98a7c', v => v)}${sp('n', '생존국', '#b8964f', v => v)}</div>`;
+  const key = S.lens === 'own' || S.lens === 'war' ? 'score' : S.lens; const q = S.wq.trim().toLowerCase();
+  let rows = alive.map(i => [i, lensRaw(g, i, key)]).sort((a, b) => b[1] - a[1]); const rankOf = new Map(rows.map((r, n) => [r[0], n + 1]));
+  if (q) rows = rows.filter(([i]) => g.cs[i].name.toLowerCase().includes(q) || DATA[i].n.toLowerCase().includes(q) || DATA[i].ko.includes(S.wq.trim()));
+  const mx = rows.length ? Math.max(1e-9, rows[0][1]) : 1; const lim = S.wall || q ? rows.length : 30; const kName = LENS.find(l => l[0] === key)?.[1] || '국력 점수';
+  const list = rows.slice(0, lim).map(([i, v]) => `<div class="pr" data-a="goto" data-v="${i}" style="cursor:pointer"><span class="w30">${rankOf.get(i)}</span>${flag(i)}<div class="g"><b>${esc(g.cs[i].name)}${i === p ? ' (나)' : ''}</b><div class="bar"><i style="width:${Math.max(1, v / mx * 100)}%"></i></div></div><b class="w60r">${lensFmt(key, v)}</b></div>`).join('');
+  return `<div class="ph"><span class="ser">세계 현황</span><button data-a="tab" data-v="world">닫기</button></div><div class="body"><div class="kps">${kpi}</div><div class="pr" style="display:block"><div class="g" style="margin-bottom:6px"><b>지도 색칠</b><small>고르면 뒤의 지도가 바로 바뀝니다</small></div><div class="chips">${chips}</div><div style="margin-top:8px">${legend}</div></div><div class="pr" style="display:block"><div class="g" style="margin-bottom:6px"><b>영토 점유</b></div>${stack}</div>${mine}${world}<div class="pr"><div class="g"><b>전 세계 순위 · ${kName}</b><small>${rows.length}개국</small></div><input id="wq" placeholder="나라 검색" value="${esc(S.wq)}" style="width:120px"></div>${list}${!q && rows.length > 30 ? `<div class="pr"><button data-a="wmore" style="width:100%">${S.wall ? '상위 30개만 보기' : `전체 ${rows.length}개국 보기`}</button></div>` : ''}</div>`;
+}
 function renderPop() {
-  const el = $('#pop'); if (!el) return; if (!S.tab) { el.style.display = 'none'; return; } el.style.display = 'flex'; const g = G(), p = g.player; const c = p != null ? g.cs[p] : null; let h = '';
+  const el = $('#pop'); if (!el) return; if (!S.tab) { el.style.display = 'none'; return; } el.style.display = 'flex'; el.classList.toggle('wd', S.tab === 'world'); const g = G(), p = g.player; const c = p != null ? g.cs[p] : null; let h = '';
   const head = t => `<div class="ph"><span class="ser">${t}</span><button data-a="tab" data-v="${S.tab}">닫기</button></div><div class="body">`;
   if (S.tab === 'state') {
     if (!c) h = head('국정') + '<div class="pr dim">관전 중에는 국정을 운영하지 않습니다.</div></div>';
@@ -351,8 +393,10 @@ function renderPop() {
   } else if (S.tab === 'res') {
     if (!c) h = head('연구') + '<div class="pr dim">관전 중입니다.</div></div>';
     else h = head('연구') + TECH.map(([k, ko], i) => { const cost = c.R0 * 1.2 * (c.tech[i] + 1) * 1.5; return `<div class="pr ${c.rsel === i ? 'sel' : ''}" data-a="rsel" data-v="${i}" style="cursor:pointer"><div class="g"><b>${ko} ${c.tech[i]}단계 ${c.rsel === i ? '· 연구 중' : ''}</b><small>${[ '지상 병력 비용 절감과 전투력', '해군 전투력', '공군 전투력', '경제 성장' ][i]}</small>${c.tech[i] < 5 ? bar(c.rp[i], cost) : '<small class="br">최대</small>'}</div></div>`; }).join('') + '</div>';
+  } else if (S.tab === 'world') {
+    h = worldHTML(g, p);
   } else if (S.tab === 'rec') {
-    const rk = Sim.ranking(g).slice(0, 10); h = head('기록') + `<div class="pr"><div class="g"><b>세계 순위</b></div></div>${rk.map(([i, s], n) => `<div class="pr" data-a="goto" data-v="${i}" style="cursor:pointer"><span class="w30">${n + 1}</span>${flag(i)}<div class="g"><b>${esc(g.cs[i].name)}${i === p ? ' (나)' : ''}</b><small>영토 ${(Sim.areaShare(g, i) * 100).toFixed(1)}%</small></div><b>${s}</b></div>`).join('')}
+    const rk = Sim.ranking(g).slice(0, 10); h = head('기록') + `<div class="pr"><div class="g"><b>승리 조건</b><small>${Sim.goalText(g)}${p != null ? ' · 현재 ' + Sim.rankOf(g, p) + '위' : ''}</small></div></div><div class="pr"><div class="g"><b>세계 순위 (상위 10)</b></div></div>${rk.map(([i, s], n) => `<div class="pr" data-a="goto" data-v="${i}" style="cursor:pointer"><span class="w30">${n + 1}</span>${flag(i)}<div class="g"><b>${esc(g.cs[i].name)}${i === p ? ' (나)' : ''}</b><small>영토 ${(Sim.areaShare(g, i) * 100).toFixed(1)}%</small></div><b>${s}</b></div>`).join('')}
     <div class="pr"><div class="g"><b>저장</b><small>이 브라우저에 저장됩니다</small></div></div>${[1, 2, 3].map(n => { const m = store.get('wws2.save.' + n + '.meta', null); return `<div class="pr"><div class="g"><b>슬롯 ${n}</b><small>${m ? esc(m.txt) : '비어 있음'}</small></div><button data-a="save" data-v="${n}">저장</button><button data-a="load" data-v="${n}" ${m ? '' : 'disabled'}>불러오기</button></div>`; }).join('')}
     <div class="pr"><div class="g"><b>나가기</b><small>저장하지 않은 진행은 사라집니다</small></div><button class="danger" data-a="toselect">국가 선택으로</button></div></div>`;
   }
@@ -380,7 +424,8 @@ function renderCard() {
 // ---------- 행동 ----------
 function setSpeed(v) { S.speed = v; if (S.screen === 'play') renderTop(); }
 function uiInput(e) {
-  const t = e.target; if (t.id === 'dq') { $('#dlist').innerHTML = dipList(t.value.trim()); return; }
+  const t = e.target; if (t.id === 'wq') { S.wq = t.value; const pos = t.selectionStart; renderPop(); const n = $('#wq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return; }
+  if (t.id === 'dq') { $('#dlist').innerHTML = dipList(t.value.trim()); return; }
   if (!t.dataset.b) return; const c = G().cs[G().player], k = t.dataset.b, v = +t.value / 100;
   if (k === 'tax') c.tax = v; else { c.bud[k] = v; if (c.bud.mil + c.bud.rd > 1) { if (k === 'mil') c.bud.rd = r2(1 - c.bud.mil); else c.bud.mil = r2(1 - c.bud.rd); } c.bud.soc = r2(1 - c.bud.mil - c.bud.rd); }
   for (const x of ['mil', 'rd', 'soc', 'tax']) { const el = $('#bv-' + x); if (el) el.textContent = Math.round((x === 'tax' ? c.tax : c.bud[x]) * 100) + '%'; }
@@ -399,8 +444,10 @@ function act(a, v) {
     case 'copylink': copyLink(); break; case 'records': recordsModal(); break; case 'credits': creditsModal(); break;
     case 'toselect': toSelect(); break; case 'keep': closeModal(); break;
     case 'speed': setSpeed(+v); break;
-    case 'tab': S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); break;
+    case 'tab': S.tab = S.tab === v ? null : v; renderTabs(); renderPop(); if (S.tab === 'world') viewWorld(0.8); break;
     case 'stance': g.stance = v; setAggr(g); renderPop(); toast(`AI 성향: ${Sim.STANCE[v].ko}`, 'ok'); break;
+    case 'lens': S.lens = v; S.lv = null; renderPop(); break;
+    case 'wmore': S.wall = !S.wall; renderPop(); break;
     case 'deleg': g.deleg = v === 'false' ? false : v === 'true' ? true : v; if (g.player != null) setAggr(g); renderPop(); toast(g.deleg === 'auto' ? '강한 전권 위임: 구경만 해도 진행됩니다.' : g.deleg ? '위임: 인공지능이 대신 지휘합니다.' : '직접 지휘합니다.', 'ok'); break;
     case 'recruit': { const r = Sim.recruit(g, p, v, 1); if (r.ok) toast(`${TYPES[v].ko} 부대를 편성했다. (${fmtM(r.cost)})`, 'ok'); else toast(r.msg || '국고가 부족하다.', 'bad'); renderPop(); renderTop(); break; }
     case 'unit': { S.unit = +v; S.card = null; const u = g.U.find(x => x.id === S.unit); if (u) goView(...unitPos(u), Math.max(cam.k, fitK * 4), 1); if (S.mobile) { S.tab = null; renderPop(); } renderCard(); break; }
@@ -443,7 +490,7 @@ function loop(ts) {
     while (acc >= 1 && n < 10 && !g.over && !g.pend) { for (const u of g.U) { prev.set(u.id, [u.x, u.y]); prevHp.set(u.id, u.hp); } Sim.step(g); for (const u of g.U) { const h = prevHp.get(u.id); if (h != null && u.hp < h - 0.4) flash.set(u.id, wall); } acc -= 1; n++; }
     if (acc > 1.5) acc = 1.5; if (n) { scanEvents(); fullAuto(g); }
   }
-  if (g && S.screen === 'play' && ts - lastUI > 700) { lastUI = ts; renderTop(); renderSide(); renderToasts(); if (S.tab && !document.querySelector('#pop input:focus') && !(ptrDownRange())) renderPop(); if (S.card || S.unit) renderCard(); checkPend(); }
+  if (g && S.screen === 'play' && ts - lastUI > 700) { lastUI = ts; if (S.lens !== 'own') S.lv = null; renderTop(); renderSide(); renderToasts(); if (S.tab && !document.querySelector('#pop input:focus') && !(ptrDownRange())) renderPop(); if (S.card || S.unit) renderCard(); checkPend(); }
   if (S.screen === 'play' && g && g.over && !$('#modal')) checkPend();
   draw(ts); requestAnimationFrame(loop);
 }
