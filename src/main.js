@@ -439,7 +439,7 @@ function loop(ts) {
 const ptrDownRange = () => document.querySelector('#pop input[type=range]:active');
 function scanEvents() {
   const g = G(); let i = S.lastEv ? g.ev.indexOf(S.lastEv) : -1; const fresh = i >= 0 ? g.ev.slice(i + 1) : (S.lastEv ? g.ev.slice(-3) : []); if (g.ev.length) S.lastEv = g.ev[g.ev.length - 1];
-  let focus = null; for (const e of fresh) { if (['dipl', 'sys', 'tech'].includes(e.kind)) continue; if (e.kind === 'peace' && false) continue; toast(e.txt, ['war', 'nuke', 'fall'].includes(e.kind) ? 'bad' : ''); if (e.tid != null && ['war', 'capture', 'fall', 'nuke'].includes(e.kind)) focus = e.tid; }
+  let focus = null; for (const e of fresh) { if (['dipl', 'sys', 'tech'].includes(e.kind)) continue; if (e.kind === 'peace' && false) continue; toast(e.txt.replace(/ \(참전.*\)/, ''), ['war', 'nuke', 'fall'].includes(e.kind) ? 'bad' : ''); if (e.tid != null && ['war', 'capture', 'fall', 'nuke'].includes(e.kind)) focus = e.tid; }
   if (S.spectate && focus != null && performance.now() - S.roamT > 5000) { S.roamT = performance.now(); viewTerr(focus, 1.6); }
 }
 window.addEventListener('resize', resize);
