@@ -200,6 +200,31 @@ function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 �
     for (const f of G.F.slice()) if (f.tid === t) G.F.splice(G.F.indexOf(f), 1);
   }
 }
+export const COVERT = { // 첩보·비밀공작 (비용은 R0 배수, 쿨다운 일)
+  split: { ko: '동맹 이간', desc: '공작 대상의 가장 강한 동맹국과의 동맹을 갈라놓는다.', cost: 3, cd: 60 },
+  agit: { ko: '선동', desc: '공작 대상의 안정도를 크게 떨어뜨린다.', cost: 2, cd: 60 },
+  sabo: { ko: '파괴 공작', desc: '공작 대상의 부대와 경제에 타격을 준다.', cost: 3, cd: 90 },
+  coup: { ko: '쿠데타 지원', desc: '안정도 35 미만인 나라에서만. 성공하면 친(親)정권이 들어서 내 보호령이 된다.', cost: 6, cd: 180 },
+};
+export const strongestAlly = (G, b, not) => { let best = null, bp = -1; for (const x of G.cs[b].al) { if (x === not || !G.cs[x].alive) continue; const p = power(G, x); if (p > bp) { bp = p; best = x; } } return best; };
+export function covertInfo(G, a, b, kind) {
+  const C = COVERT[kind], A = G.cs[a], B = G.cs[b]; const cost = Math.round(A.R0 * C.cost); const left = Math.max(0, ((G.cd || {})['cv' + kind + a + '_' + b] || 0) - G.day); let why = null;
+  if (a === b || !A.alive || !B.alive) why = '대상이 아니다'; else if (left > 0) why = `쿨다운 ${left}일`; else if (A.treasury < cost) why = '국고가 부족하다';
+  else if (kind === 'split' && strongestAlly(G, b, a) == null) why = '갈라놓을 동맹국이 없다'; else if (kind === 'coup' && B.stab >= 35) why = `안정도 35 미만이어야 한다 (현재 ${Math.round(B.stab)})`; else if (kind === 'coup' && G.vas && G.vas[b] != null) why = '이미 보호령이다'; else if (isAllied(G, a, b) && kind !== 'coup') why = '동맹국에게는 쓸 수 없다';
+  const chance = Math.max(0.25, Math.min(0.8, 0.8 - B.stab / 200 - (kind === 'coup' ? 0.2 : 0) - (kind === 'split' ? 0.05 : 0)));
+  return { cost, left, why, chance };
+}
+export function covert(G, a, b, kind) {
+  const inf = covertInfo(G, a, b, kind); if (inf.why) return { ok: false, msg: inf.why };
+  const A = G.cs[a], B = G.cs[b]; A.treasury -= inf.cost; G.cd = G.cd || {}; G.cd['cv' + kind + a + '_' + b] = G.day + COVERT[kind].cd;
+  if (rnd(G) >= inf.chance) { const seen = rnd(G) < 0.6; if (seen) { addRel(G, a, b, -25); for (const x of B.al) if (G.cs[x].alive) addRel(G, a, x, -6); note(G, `${iga(B.name)} ${A.name}의 공작원을 적발했다.`, 'dipl'); return { ok: false, msg: `${COVERT[kind].ko} 실패. 공작이 발각되어 ${B.name}과의 관계가 나빠졌다.` }; } return { ok: false, msg: `${COVERT[kind].ko} 실패. 들키지는 않았다.` }; }
+  let msg = '';
+  if (kind === 'split') { const x = strongestAlly(G, b, a); B.al = B.al.filter(k => k !== x); G.cs[x].al = G.cs[x].al.filter(k => k !== b); addRel(G, b, x, -40); msg = `${G.cs[b].name}와 ${G.cs[x].name}의 동맹을 갈라놓았다.`; note(G, `${gwa(B.name)} ${iga(G.cs[x].name)} 동맹이 이간책으로 깨졌다.`, 'dipl'); }
+  if (kind === 'agit') { B.stab = Math.max(0, B.stab - 12); B.gdp *= 0.98; msg = `${B.name}의 안정도가 크게 흔들렸다.`; }
+  if (kind === 'sabo') { for (const u of G.U) if (u.o === b) { const n = u.sz * 0.85; B.pts += n - u.sz; u.sz = n; } B.gdp *= 0.97; B.stab -= 3; msg = `${B.name}의 부대와 경제가 타격을 입었다.`; }
+  if (kind === 'coup') { G.vas = G.vas || {}; G.vas[b] = a; if (!A.al.includes(b)) A.al.push(b); if (!B.al.includes(a)) B.al.push(a); for (const x of B.al.slice()) if (x !== a) { B.al = B.al.filter(k => k !== x); G.cs[x].al = G.cs[x].al.filter(k => k !== b); } B.stab = 50; addRel(G, a, b, 40); msg = `${B.name}에서 쿠데타가 성공해 친정권이 들어섰다.`; note(G, `${B.name}에서 쿠데타가 일어나 ${A.name}의 보호령이 되었다.`, 'fall', b); }
+  return { ok: true, msg };
+}
 function vassalCheck(G) { for (const b of Object.keys(G.vas || {})) { const a = G.vas[b]; const bad = !G.cs[b].alive ? 'x' : !G.cs[a].alive || rel(G, a, +b) < 10 || G.cs[a].stab < 25 ? 'free' : null; if (bad) { delete G.vas[b]; if (bad === 'free') note(G, `${iga(G.cs[b].name)} ${G.cs[a].name}의 보호에서 벗어나 독립했다.`, 'dipl'); } else if (rnd(G) < 0.3) addRel(G, a, +b, 1); } }
 function autoProtect(G, p) { // 강한 위임: 약한 이웃과 관계를 쌓아 보호령으로 편입
   const seen = new Set(); const me = G.cs[p]; if (G.vas && G.vas[p] != null) return; if (warsOf(G, p).length || me.treasury < me.R0 * PROTECT.cost * 1.5) return;
@@ -300,9 +325,10 @@ function aiTarget(G, i) { // 강한 전권: 공략국 주변 외교
     cand.sort((p, q) => (G.cs[T].al.includes(p) ? -1e4 : 0) + rel(G, i, p) - (G.cs[T].al.includes(q) ? -1e4 : 0) - rel(G, i, q));
     for (const x of cand) { let did = false; for (const k of ['envoy', 'culture', 'summit', 'gift']) { if (k === 'gift' && cs.treasury < cs.R0 * 12) continue; if (cs.treasury > cs.R0 * (did ? 6 : 1.5) && improve(G, i, x, k).ok) { did = true; } } if (rel(G, i, x) >= 12 && !napActive(G, i, x) && !isAllied(G, i, x)) propose(G, 'nap', i, x); if (did) break; }
   }
+  if (!atWar(G, i, T) && !canDeclare(G, i, T) && G.day % 30 === 0 && G.stance !== 'peace') { const t0 = timing(G, i, T); if (t0.level === 'risk' && t0.allies > 0 && !warsOf(G, i).length) { if (covertInfo(G, i, T, 'split').why == null) covert(G, i, T, 'split'); else if (G.cs[T].stab < 34 && covertInfo(G, i, T, 'coup').why == null) covert(G, i, T, 'coup'); } }
   { const yrs = Math.max(0, (G.day - (G.tgtSince || 0)) / 365); const thr = ({ bal: 3.2, war: 2.8, total: 2.4 }[st] || 0) * Math.max(0.8, 1 - 0.05 * yrs);
     if (thr && warsOf(G, i).length < 3 && !canDeclare(G, i, T) && rnd(G) < 0.5) { const t = timing(G, i, T); if (t.ratio >= Math.max(thr, 2) && t.level !== "risk") declareWar(G, i, T); }
-    if (yrs >= 3 && G.day - (G.tgtNote || -9999) > 730 && !warsOf(G, i).length) { const t = timing(G, i, T); if (t.ratio < 0.6) { G.tgtNote = G.day; let best = null, bs = 0; for (const x of NB[i].concat(SEA[i])) { const o = G.terr[x]; if (o === i || o === T || !G.cs[o].alive || canDeclare(G, i, o)) continue; const r = timing(G, i, o).ratio; if (r > bs) { bs = r; best = o; } } note(G, `공략 보류: ${G.cs[T].name}은 동맹까지 합친 전력이 너무 크다.` + (best != null && bs >= 1.8 ? ` 대안 공략국 추천: ${G.cs[best].name}(전력비 ${bs.toFixed(1)}배).` : ' 외교·증강을 계속한다.'), 'sys'); } } }
+    if (G.day - (G.tgtSince || 0) >= 60 && G.day - (G.tgtNote || -9999) > 365 && !warsOf(G, i).length) { const t = timing(G, i, T); if (t.ratio < 0.6) { G.tgtNote = G.day; let best = null, bs = 0; for (const x of NB[i].concat(SEA[i])) { const o = G.terr[x]; if (o === i || o === T || !G.cs[o].alive || canDeclare(G, i, o)) continue; const r = timing(G, i, o).ratio; if (r > bs) { bs = r; best = o; } } note(G, `공략 보류: ${G.cs[T].name}은 동맹국 전력까지 합치면 너무 크다. 첩보 공작(동맹 이간)으로 동맹을 갈라놓거나 전력을 더 키워야 한다.` + (best != null && bs >= 1.8 ? ` 대안 공략국 추천: ${G.cs[best].name}(전력비 ${bs.toFixed(1)}배).` : ' 외교·증강을 계속한다.'), 'sys'); } } }
 }
 export function step(G) {
   if (G.over) return; G.day++;
