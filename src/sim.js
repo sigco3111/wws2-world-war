@@ -380,7 +380,7 @@ function aiMilitary(G) {
 
 // ---------- 월간 ----------
 function monthly(G) {
-  for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.97 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
+  for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.98 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
   const sc = SCEN[G.scenario];
   const warCount = G.W.length;
   for (let i = 0; i < N; i++) {
