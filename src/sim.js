@@ -200,7 +200,7 @@ function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 �
     if (atWar(G, o, t) || (G.F || []).some(f => f.tid === t)) continue;
     const p = (DYN.base + Math.max(0, (55 - O.stab) / 55) * DYN.unrest) * (LONGSTAB.on && G.endDay > 365 * 20 ? LONGSTAB.revoltMul / (1 + Math.sqrt(DATA[t].km2 / 1e6)) * (0.4 + O.stab / 100) : 1); if (rnd(G) >= p) continue;
     const T = G.cs[t]; G.terr[t] = t; const pop = Math.min(O.pop * 0.5, DATA[t].pop * (sc.popMult || 1)); const gdp = O.pop > 0 ? O.gdp * pop / O.pop : 0;
-    O.pop -= pop; O.gdp -= gdp * 0.95; O.stab -= 3;
+    O.pop -= pop; O.gdp -= gdp * 0.95; O.stab -= (LONGSTAB.on && G.endDay > 365 * 20 ? 0.5 : 3);
     if (!T.alive) { T.alive = true; T.pop = pop; T.gdp = gdp; T.treasury = T.R0 * 2; T.stab = 55; T.al = []; T.nap = []; T.trade = []; T.pts = 0; T.target = 0; } else { T.pop += pop; T.gdp += gdp; }
     addRel(G, t, o, -30); G.truce[t < o ? t + ',' + o : o + ',' + t] = G.day + 365;
     note(G, `${iga(T.name)} ${O.name}에서 반란으로 독립했다.`, 'fall', t);
