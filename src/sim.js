@@ -187,7 +187,8 @@ export function protect(G, a, b) {
 }
 export const PERS = { agg: { ko: '침략형', war: 1.6, dip: 0.7 }, def: { ko: '방어형', war: 0.4, dip: 1.3 }, mer: { ko: '상인형', war: 0.7, dip: 2 } }; // 나라 성향: 선전포고 배율, 외교 활발도
 export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'agg' : a < 0.28 ? 'def' : 'mer'; return PERS[k]; };
-export const GUER = 0.6; // 압도적 열세인 플레이어 방어에만 적용. 0으로 끄기
+
+export const EVO = { on: true, minRk0: 50, rank: [110, 70, 35, 15], ko: ['개발도상', '산업화', '신흥국', '지역 강국', '강대국'], rd: 0.2, indFloor: 0.1, nukeAt: 2, nukes: [0, 0, 1, 2, 3], deter: 0.35 }; // 약소국→강대국 진화 단계 (on:false로 끄기)
 export const CONTAIN = { on: true, at: 0.15 }; // 패권 견제: 영향권이 at를 넘으면 세계가 경계 (on:false로 끄기)
 export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
 function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
@@ -206,6 +207,14 @@ function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 �
 }
 export const ECON = { on: true, invK: 0.04, catchExp: 0.35, rateMin: 0.01, rateMax: 0.15 }; // 경제 성장 시스템(투자·금리·인플레·부채). on:false면 기존 성장
 function gpcOf(c) { return c.gdp / Math.max(1, c.pop); }
+function evoStep(G, i, cs, isP) { // 경제 순위로 진화 단계 판정, 단계별 혜택(연구 가속·군수산업 하한·핵 억지)
+  if (G.evoDay !== G.day) { G.evoDay = G.day; if (!G.gdpRk || G.day - (G.rkDay || 0) >= 30) { G.rkDay = G.day; const ord = G.cs.map((c, k) => [k, c.alive ? c.gdp : 0]).sort((a, b) => b[1] - a[1]); G.gdpRk = new Array(G.cs.length).fill(999); ord.forEach((x, r) => { G.gdpRk[x[0]] = r + 1; }); } }
+  if (cs.rk0 == null) cs.rk0 = G.gdpRk[i]; if (cs.rk0 <= EVO.minRk0) return; // 시작 경제 순위가 낮은 나라(약소국)만 진화 혜택
+  const rk = G.gdpRk[i]; let st = 0; for (let k = 0; k < EVO.rank.length; k++) if (rk <= EVO.rank[k]) st = k + 1;
+  const old = cs.stage || 0; if (st > old) { cs.stage = st; if (isP || G.player == null) note(G, `${cs.name}이(가) '${EVO.ko[st]}' 단계로 올라섰다. (경제 ${rk}위)`, 'event'); if (st >= EVO.nukeAt && EVO.nukes[st] && !cs.evoNuc) { cs.evoNuc = 1; cs.nuc = (cs.nuc || 0) + EVO.nukes[st]; if (isP) note(G, `${cs.name}이(가) 핵 억지력을 갖췄다.`, 'event'); } else if (cs.evoNuc && EVO.nukes[st] > EVO.nukes[old]) cs.nuc = (cs.nuc || 0) + EVO.nukes[st] - EVO.nukes[old]; }
+  if (cs.stage >= 2) cs.ind = Math.max(cs.ind || 0, EVO.indFloor * (cs.stage - 1));
+  if (cs.stage >= 1) cs.rp[cs.rsel] += cs.R0 * 0.05 * EVO.rd * (cs.stage);
+}
 function econStep(G, i, cs, isP) { // 월별: 투자 효과(수확체감·지연), 금리/인플레, 부채 이자와 위기
   if (!ECON.on) return { mul: 1, add: 0 };
   if (G.gpcRef == null || G.day % 90 === 0) { let m = 0; for (const c of G.cs) if (c.alive && c.pop > 3e6) m = Math.max(m, gpcOf(c)); G.gpcRef = m; }
@@ -333,6 +342,7 @@ export function timing(G, a, d) { // 침공 적기 판정
   if (warsOf(G, d).length) { r *= 1.25; why.push('공략국이 다른 나라와 교전 중'); }
   if (warsOf(G, a).length) { r *= 0.5; why.push('내가 이미 교전 중'); }
   if (!NB[a].some(t => G.terr[t] === d)) { r *= 0.8; why.push('바다 건너 침공'); }
+  if (EVO.on && D.evoNuc) { r *= EVO.deter; why.push('핵 억지력 보유국'); }
   const level = r >= 2.5 ? 'good' : r >= 1.5 ? 'normal' : 'risk';
   return { level, ratio: r, mine: w.mine, foe, why, allies: w.allies.length, neu: w.neu.length };
 }
@@ -404,7 +414,7 @@ function fronts(G) {
     }
     // 수비대·지형·요새
     const gar = 0.9 + 1.8 * Math.sqrt(DATA[tid].pop / 1e6) * (0.5 + G.cs[def].stab / 200); D += gar + power(G, def) * 0.22 * (G.player != null && def !== G.player ? DIFF_MUL[G.diff] || 1 : 1); const fort = 1.25 + (G.cs[def].tech[0]) * 0.03;
-    const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort; if (GUER > 0 && def === G.player && A > D * 1.5) D *= 1 + GUER * Math.min(1, (A / D - 1.5) / 3); // 비대칭 방어: 압도적 열세인 쪽의 게릴라·소모전 (GUER=0으로 끄기)
+    const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort;
     f.A = A; f.D = D;
     if (A <= 0) { f.prog = Math.max(0, f.prog - 0.03); if (f.prog <= 0 && !G.U.some(u => u.ord && u.ord.tid === tid && u.ord.k === 'attack')) G.F.splice(G.F.indexOf(f), 1); continue; }
     const r = A / (A + D); const sup = 1;
@@ -484,7 +494,7 @@ function monthly(G) {
   const warCount = G.W.length;
   for (let i = 0; i < N; i++) {
     const cs = G.cs[i]; if (!cs.alive) continue; const isP = i === G.player;
-    const eco = 1 + cs.tech[3] * 0.012; const econ = econStep(G, i, cs, isP); cs.ind = Math.min(0.8, (cs.ind || 0) + Math.max(0, cs.inv - 0.1) * 0.01); // 군수산업: 평균(10%) 초과 투자분이 전투 효율로 쌓임
+    const eco = 1 + cs.tech[3] * 0.012; const econ = econStep(G, i, cs, isP); cs.ind = Math.min(0.8, (cs.ind || 0) + Math.max(0, cs.inv - 0.1) * 0.01); if (EVO.on) evoStep(G, i, cs, isP); // 군수산업: 평균(10%) 초과 투자분이 전투 효율로 쌓임
     const growth = (0.0016 + (cs.stab - 50) / 50 * 0.0008) * eco * econ.mul + econ.add - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.0012 : 0);
     cs.gdp *= 1 + growth; cs.pop *= 1 + 0.0006; let trade = 0; for (const t of cs.trade) if (G.cs[t].alive) trade += 0.0005; cs.gdp *= 1 + trade;
     { let sh = 0; for (const s of G.sanc) if (s[1] === i && G.cs[s[0]].alive) sh += G.cs[s[0]].gdp; if (sh > 0) cs.gdp *= 1 - Math.min(0.005, 0.004 * Math.sqrt(sh / Math.max(1, cs.gdp))); } // 제재 연합: 제재국 GDP 합이 클수록 효과 (단독 약소국은 거의 무력)
@@ -521,11 +531,11 @@ function monthly(G) {
     // 선전포고
     if (G.W.length < capW && !warsOf(G, i).length && !autoP && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1) * DYN.warMul * persOf(G, i).war) {
       const my = power(G, i); const cand = [];
-      for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = (autoP ? timing(G, i, o).ratio * 0.3 : my / th) + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (cs.stab > (G.stance === 'total' ? 20 : 55) && timing(G, i, o).ratio >= ({ bal: 3.2, war: 2.8, total: 2.4 }[G.stance || 'bal'] || 99)) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
+      for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = (power(G, o) + 0.5) / (EVO.on && G.cs[o].evoNuc ? EVO.deter : 1); const rr = rel(G, i, o); let sc3 = (autoP ? timing(G, i, o).ratio * 0.3 : my / th) + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (cs.stab > (G.stance === 'total' ? 20 : 55) && timing(G, i, o).ratio >= ({ bal: 3.2, war: 2.8, total: 2.4 }[G.stance || 'bal'] || 99)) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
       if (cand.length) { cand.sort((a, b) => b[1] - a[1]); declareWar(G, i, cand[0][0]); }
     }
     // 핵 (절박한 핵보유국만)
-    if (cs.nuc > 0 && warsOf(G, i).length && rnd(G) < 0.004 * (cs.fat + 0.2) * (autoP ? stOf(G).nuke : 1) && sc.nukes) { const f = G.F.find(f => G.terr[f.tid] === i); if (f) { const aTid = f.tid; const att = G.U.find(u => u.ord && u.ord.tid === aTid && u.o !== i); if (att) { const tt = empireOf(G, att.o)[0]; if (tt != null && atWar(G, i, att.o)) nuke(G, i, tt); } } }
+    if (cs.nuc > 0 && !cs.evoNuc && warsOf(G, i).length && rnd(G) < 0.004 * (cs.fat + 0.2) * (autoP ? stOf(G).nuke : 1) && sc.nukes) { const f = G.F.find(f => G.terr[f.tid] === i); if (f) { const aTid = f.tid; const att = G.U.find(u => u.ord && u.ord.tid === aTid && u.o !== i); if (att) { const tt = empireOf(G, att.o)[0]; if (tt != null && atWar(G, i, att.o)) nuke(G, i, tt); } } }
   }
   // 플레이어 방어용: 휴전 제안 만료
   if (G.pend && G.day - G.pend.day > 60) G.pend = null;
