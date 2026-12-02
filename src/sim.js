@@ -15,6 +15,8 @@ export const TYPES = {
   missile: { ko: '미사일', suf: '미사일여단', att: 2.2, def: 0.2, spd: 8, cost: 8, range: 300 },
   sf: { ko: '특수전', suf: '특수전여단', att: 0.7, def: 0.7, spd: 4.5, cost: 6, ground: 1 },
 };
+export const STANCE = { peace: { ko: '평화', aggr: 0, th: 1e9, mil: [0.8, 1.3], nuke: 0 }, bal: { ko: '균형', aggr: 0.3, th: 1.8, mil: [1, 1], nuke: 1 }, war: { ko: '호전', aggr: 0.7, th: 1.2, mil: [1.4, 1.4], nuke: 2 }, total: { ko: '총력전', aggr: 1.2, th: 0.9, mil: [1.8, 1.8], nuke: 6 } };
+export const stOf = G => STANCE[G.stance] || STANCE.bal;
 export const TECH = [['land', '육군'], ['sea', '해군'], ['air', '공군'], ['eco', '경제']];
 const LANDLOCKED = new Set('AF AD AM AT AZ BY BT BO BW BF BI CF TD CZ SZ ET HU XK LA LS LI LU MW ML MD MN NP MK NE PY RW SM RS SK SS CH TJ TM UG UZ VA ZM ZW KZ KG'.split(' '));
 export const BY_I2 = {}; DATA.forEach((c, i) => { if (!(c.i2 in BY_I2)) BY_I2[c.i2] = i; });
@@ -354,18 +356,18 @@ function monthly(G) {
   for (let i = 0; i < N; i++) {
     const autoP = i === G.player && G.deleg === 'auto'; const cs = G.cs[i]; if (!cs.alive || (i === G.player && !autoP)) continue;
     // 평화 제안
-    for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
+    for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (!(autoP && G.stance === 'total') && dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
     // 동맹/조약
-    if (rnd(G) < 0.03) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
+    if (rnd(G) < (autoP && G.stance === 'peace' ? 0.09 : 0.03)) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
     if (rnd(G) < 0.04) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.trade.includes(x) && x !== G.player && rel(G, i, x) > 5 && !atWar(G, i, x)); if (cand.length) propose(G, 'trade', i, cand[(rnd(G) * cand.length) | 0]); }
     // 선전포고
     if (G.W.length < capW && !warsOf(G, i).length && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1)) {
       const my = power(G, i); const cand = [];
-      for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = my / th + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (my / th > 1.8 && cs.stab > 55 && cs.treasury > cs.R0 * 4) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
+      for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = my / th + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (my / th > stOf(G).th && cs.stab > (G.stance === 'total' ? 20 : 55) && cs.treasury > (G.stance === 'total' ? 0 : cs.R0 * 4)) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
       if (cand.length) { cand.sort((a, b) => b[1] - a[1]); declareWar(G, i, cand[0][0]); }
     }
     // 핵 (절박한 핵보유국만)
-    if (cs.nuc > 0 && warsOf(G, i).length && rnd(G) < 0.004 * (cs.fat + 0.2) && sc.nukes) { const f = G.F.find(f => G.terr[f.tid] === i); if (f) { const aTid = f.tid; const att = G.U.find(u => u.ord && u.ord.tid === aTid && u.o !== i); if (att) { const tt = empireOf(G, att.o)[0]; if (tt != null && atWar(G, i, att.o)) nuke(G, i, tt); } } }
+    if (cs.nuc > 0 && warsOf(G, i).length && rnd(G) < 0.004 * (cs.fat + 0.2) * (autoP ? stOf(G).nuke : 1) && sc.nukes) { const f = G.F.find(f => G.terr[f.tid] === i); if (f) { const aTid = f.tid; const att = G.U.find(u => u.ord && u.ord.tid === aTid && u.o !== i); if (att) { const tt = empireOf(G, att.o)[0]; if (tt != null && atWar(G, i, att.o)) nuke(G, i, tt); } } }
   }
   // 플레이어 방어용: 휴전 제안 만료
   if (G.pend && G.day - G.pend.day > 60) G.pend = null;
@@ -375,7 +377,7 @@ function monthly(G) {
 function aiEconomy(G, i) {
   const cs = G.cs[i]; const war = G.W.some(w => w.A.includes(i) || w.D.includes(i));
   const base = cs.bud.mil; const dflt = Math.max(0.02, Math.min(0.7, DATA[i].mil / Math.max(1, DATA[i].gdp * cs.tax)));
-  const want = war ? Math.min(0.45, dflt * 1.8 + 0.05) : dflt;
+  let want = war ? Math.min(0.45, dflt * 1.8 + 0.05) : dflt; if (i === G.player) want = Math.min(0.6, want * stOf(G).mil[war ? 1 : 0]);
   cs.bud.mil = round2(base + (want - base) * 0.2); cs.bud.rd = war ? 0.05 : 0.06; cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd);
   if (i === G.player && G.deleg === 'auto') { // 강한 위임: 세율·안정 관리
     if (cs.stab < 50) { cs.tax = Math.max(0.15, round2(cs.tax - 0.01)); cs.bud.mil = Math.min(cs.bud.mil, 0.3); cs.bud.soc = round2(1 - cs.bud.mil - cs.bud.rd); }
