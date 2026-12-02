@@ -244,6 +244,7 @@ export function timing(G, a, d) { // 침공 적기 판정
   if (D.stab < 50) { r *= 1 + (50 - D.stab) / 200; why.push(`공략국 안정도 ${Math.round(D.stab)}`); }
   if (warsOf(G, d).length) { r *= 1.25; why.push('공략국이 다른 나라와 교전 중'); }
   if (warsOf(G, a).length) { r *= 0.5; why.push('내가 이미 교전 중'); }
+  if (!NB[a].some(t => G.terr[t] === d)) { r *= 0.8; why.push('바다 건너 침공'); }
   const level = r >= 2.5 ? 'good' : r >= 1.5 ? 'normal' : 'risk';
   return { level, ratio: r, mine: w.mine, foe, why, allies: w.allies.length, neu: w.neu.length };
 }
@@ -501,7 +502,7 @@ function checkEnd(G) {
 export function endGame(G, kind) { if (G.over) return; G.over = { kind, day: G.day, score: G.player != null ? score(G, G.player) : 0, area: G.player != null ? areaShare(G, G.player) : 0 }; note(G, kind === 'defeat' ? '패배했다.' : kind === 'collapse' ? '정부가 붕괴했다.' : kind === 'time' ? '시나리오 기간이 끝났다.' : kind === 'rank' ? '순위 목표를 달성했다!' : kind === 'nuclear' ? '핵전쟁으로 문명이 무너졌다.' : '승리했다!', 'end'); }
 
 export const rankOf = (G, o) => ranking(G).findIndex(x => x[0] === o) + 1;
-export const CHALLENGE = { area: [0.08, 0.15, 0.3, 0.5], f: [0.6, 0.45, 0.3, 0] }; // 난이도별 도전 목표(입문·보통·어려움·극한). 되돌리려면 area를 0.5, f를 0으로
+export const CHALLENGE = { area: [0.08, 0.15, 0.3, 0.5], f: [0.8, 0.45, 0.3, 0] }; // 난이도별 도전 목표(입문·보통·어려움·극한). 되돌리려면 area를 0.5, f를 0으로
 export const goalArea = G => G.challenge ? CHALLENGE.area[G.diff] ?? 0.5 : 0.25;
 export const goalRank = G => G.challenge ? ((G.rank0 || 99) <= 4 ? (G.diff === 2 ? Math.ceil(G.rank0 * 0.5) : 1) : Math.max(1, Math.ceil((G.rank0 || 99) * (CHALLENGE.f[G.diff] ?? 0)))) : (G.rank0 || 99) <= 3 ? G.rank0 || 1 : Math.ceil((G.rank0 || 99) * (G.diff === 0 ? 0.85 : 0.7));
 export const goalText = G => `기간 안에 영토 ${Math.round(goalArea(G) * 100)}% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위${G.diff === 0 && !G.challenge ? ', 입문 완화' : ''})`;
