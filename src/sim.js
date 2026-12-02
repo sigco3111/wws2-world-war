@@ -254,7 +254,7 @@ function fronts(G) {
     f.A = A; f.D = D;
     if (A <= 0) { f.prog = Math.max(0, f.prog - 0.03); if (f.prog <= 0 && !G.U.some(u => u.ord && u.ord.tid === tid && u.ord.k === 'attack')) G.F.splice(G.F.indexOf(f), 1); continue; }
     const r = A / (A + D); const sup = 1;
-    f.prog += (r - 0.5) * 0.09 * Math.min(1.5, 0.5 + A / (D + 1)); if (f.prog < 0) f.prog = 0;
+    f.prog += (r - 0.5) * 0.055 / (1 + Math.sqrt(DATA[tid].km2) / 500) * Math.min(1.5, 0.5 + A / (D + 1)); if (f.prog < 0) f.prog = 0;
     // 손실
     const lossA = 2.4 * (D / (A + D)) * 1.0, lossD = 2.2 * (A / (A + D));
     for (const u of atk) { u.hp -= lossA * (0.6 + 0.8 / (1 + u.sz * 0.1)) * (u.t === 'air' ? 0.7 : 1); u.xp += 0.2; }
