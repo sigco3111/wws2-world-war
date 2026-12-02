@@ -282,8 +282,8 @@ export function declareWar(G, a, d, silent) { // a, d: 나라(소유자) id
   if (brk) { A.nap = A.nap.filter(n => n.id !== d); D.nap = D.nap.filter(n => n.id !== a); for (let i = 0; i < N; i++) if (G.cs[i].alive && i !== a) addRel(G, a, i, -6); A.stab -= 6; }
   const w = { id: G.wid++, A: [a], D: [d], start: G.day, atk: a, def: d, ex: 0, init: [] };
   // 동맹 참전
-  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && rnd(G) < (neutral(G, a, x) ? 0.2 : 0.6) && !atWar(G, x, a)) { w.D.push(x); }
-  for (const x of A.al) if (G.cs[x].alive && x !== d && !w.D.includes(x) && !isAllied(G, d, x) && rnd(G) < (silent ? 0.9 : 0.18) && rel(G, x, d) < 15 && !atWar(G, x, d)) { w.A.push(x); }
+  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && !(PEACEK.on && inTruce(G, x, a)) && rnd(G) < (neutral(G, a, x) ? 0.2 : 0.6) && !atWar(G, x, a)) { w.D.push(x); }
+  for (const x of A.al) if (G.cs[x].alive && x !== d && !w.D.includes(x) && !isAllied(G, d, x) && !(PEACEK.on && inTruce(G, x, d)) && rnd(G) < (silent ? 0.9 : 0.18) && rel(G, x, d) < 15 && !atWar(G, x, d)) { w.A.push(x); }
   G.W.push(w); G.stats.wars++;
   for (const x of w.D) for (const y of w.A) addRel(G, x, y, -25);
   if (!silent || true) note(G, `${iga(A.name)} ${D.name}에 선전포고했다.${w.A.length > 1 || w.D.length > 1 ? ` (참전: ${[...w.A.slice(1), ...w.D.slice(1)].map(i => G.cs[i].name).join(', ')})` : ''}`, 'war', empireOf(G, d)[0]);
@@ -376,9 +376,9 @@ export const WEAKFIRST = { on: true, untilStage: 3 }; // 약소국 육성 우선
 export const RETREAT = { on: true, hp: 25 }; // 플레이어 부대 자동 후퇴 (on:false로 끄기)
 export const PEACEK = { on: true, minDay: 180, cd: 150, lose: 0.5, ex: 0.5 }; // 플레이어가 공격한 전쟁: AI의 휴전 제안은 180일 이후, 상대가 정말 열세일 때만, 150일 간격 (on:false로 끄기)
 function peaceWant(G, w, i, myp, th, dur, cs) {
-  const target = w.atk === G.player && G.player != null && (w.D.includes(i) || w.A.includes(i)) && i !== G.player;
+  const target = G.player != null && i !== G.player && ((w.A.includes(G.player) && w.D.includes(i)) || (PEACEK.on && w.D.includes(G.player) && w.A.includes(i) && false));
   if (PEACEK.on && target) return dur > PEACEK.minDay && (myp < th * PEACEK.lose || w.ex > PEACEK.ex) && G.day - (w.offerDay ?? -9999) >= PEACEK.cd;
-  return dur > 60 && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02);
+  return dur > 60 && G.day - (w.offerDay ?? -9999) >= (PEACEK.on ? 90 : 0) && (myp < th * 0.6 || cs.fat > 0.6 || w.ex > 0.35 || rnd(G) < 0.02);
 }
 export const AUTOECON = { on: true, max: 0.4 }; // 강한 위임의 자동 투자·금리 (on:false로 끄기)
 export const AUTOREACH = { on: true }; // 위임 AI 시야 확장 (on:false로 끄기)
@@ -620,8 +620,12 @@ function runEvents(G) {
   G.done = G.done || {}; for (const e of sc.events || []) if (!G.done[e.id] && G.day >= e.day) { G.done[e.id] = 1; e.f(G, { declareWar, note, BY_I2, addRel, atWar, N }); }
   if (G.player != null && G.day % 60 === 0 && !G.pend && rnd(G) < 0.55 && !G.over) { const ev = RANDOM_EVENTS[(rnd(G) * RANDOM_EVENTS.length) | 0]; G.pend = { k: 'event', id: ev.id, day: G.day }; }
 }
-export function rejectPeace(G, pd) { // 총력전: 우세·대등할 때만 휴전을 거절한다
-  if (G.stance !== 'total' || !pd || pd.k !== 'peace') return false; const w = G.W.find(x => x.id === pd.wid); if (!w) return false; const me = G.player; const mine = (w.A.includes(me) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), foe = (w.A.includes(me) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); return mine >= foe * 0.8;
+export const PEACEREJ = { on: true }; // 위임(약한·강한 전권): 내가 공격한 전쟁에서 우세하면 휴전 제안 거절 (on:false로 끄기)
+export function rejectPeace(G, pd) { // 우세·대등할 때만 휴전을 거절한다
+  if (!pd || pd.k !== 'peace') return false; const w = G.W.find(x => x.id === pd.wid); if (!w) return false; const me = G.player;
+  const mine = (w.A.includes(me) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), foe = (w.A.includes(me) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0);
+  if (PEACEREJ.on && w.A.includes(me)) return w.ex < 0.6 && mine >= foe * 0.8;
+  if (G.stance !== 'total') return false; return mine >= foe * 0.8;
 }
 export function resolveEvent(G, choice) { const p = G.pend; if (!p) return; G.pend = null; if (p.k === 'event') { const ev = RANDOM_EVENTS.find(e => e.id === p.id); const c = ev[choice] || ev.a; c.f(G, G.player); note(G, `${ev.ko}: ${c.ko}`, 'event'); } else if (p.k === 'peace') { const w = G.W.find(x => x.id === p.wid); if (choice === 'a' && w) peace(G, w); } }
 

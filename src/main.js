@@ -533,7 +533,7 @@ function loop(ts) {
 function setAggr(g) { if (g.player != null) g.cs[g.player].aggr = g.deleg === 'auto' ? Sim.stOf(g).aggr : 0; }
 function fullAuto(g) {
   if ((g.deleg !== 'full' && g.deleg !== 'auto') || g.player == null) return; const strong = g.deleg === 'auto'; const p = g.player, c = g.cs[p];
-  if (g.pend) { const pd = g.pend; const rej = g.deleg === 'auto' && Sim.rejectPeace(g, pd); Sim.resolveEvent(g, rej ? 'b' : 'a'); toast(pd.k === 'peace' ? (rej ? '위임: 총력전 성향으로 휴전 제안을 거절했다(전력이 대등 이상일 때만).' : '위임: 휴전 제안을 수락했다.') : '위임: 이벤트에 첫 번째 선택지를 골랐다.', ''); }
+  if (g.pend) { const pd = g.pend; const rej = (g.deleg === 'auto' || (g.deleg === 'full' && Sim.PEACEREJ.on)) && Sim.rejectPeace(g, pd); Sim.resolveEvent(g, rej ? 'b' : 'a'); toast(pd.k === 'peace' ? (rej ? '위임: 전력이 우세해 휴전 제안을 거절했다.' : '위임: 휴전 제안을 수락했다.') : '위임: 이벤트에 첫 번째 선택지를 골랐다.', ''); }
   if (g.day % 30 === 0) { let bi = 0; for (let i = 1; i < 4; i++) if (c.tech[i] < c.tech[bi]) bi = i; if (c.tech[c.rsel] >= 5 || c.tech[bi] + 1 < c.tech[c.rsel]) Sim.researchSel(g, p, bi); }
   if (g.day % 20 === 0 && (g.W.some(w => w.A.includes(p) || w.D.includes(p)) ? c.treasury > c.R0 * 10 : strong && c.treasury > c.R0 * 16)) { const r = Sim.recruit(g, p, 'inf', 1); if (r.ok) toast('위임: 보병 부대를 편성했다.', 'ok'); }
 }
