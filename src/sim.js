@@ -59,7 +59,7 @@ export function newGame(opt) {
   for (let i = 0; i < N; i++) { const cs = G.cs[i]; if (!cs.alive) continue; const mil = DATA[i].mil * (sc.milBase ?? 1) * ((sc.milMult && sc.milMult[DATA[i].i2]) || 1); cs.pts = Math.max(0.6, mil * PTS_PER_M); cs.tpts = cs.pts; cs.target = cs.pts; makeUnits(G, i); }
   // 시나리오 초기 전쟁
   for (const [a, d] of sc.wars || []) { const A = BY_I2[a], D = BY_I2[d]; if (A != null && D != null) declareWar(G, A, D, true); }
-  if (opt.player != null) { const p = G.cs[opt.player]; p.aggr = 0; p.R0 *= [1.6, 1, 0.92, 0.82][G.diff] || 1; }
+  if (opt.player != null) { const p = G.cs[opt.player]; p.aggr = 0; p.R0 *= [1.6, 1.12, 0.95, 0.82][G.diff] || 1; }
   G.endDay = Math.round(sc.years * 365);
   if (opt.player != null) G.rank0 = rankOf(G, opt.player);
   note(G, `${sc.ko} 시나리오가 시작됐다.`, 'sys');
@@ -396,7 +396,7 @@ function monthly(G) {
     const eco = 1 + cs.tech[3] * 0.012; const growth = (0.0016 + (cs.stab - 50) / 50 * 0.0008) * eco - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.0012 : 0);
     cs.gdp *= 1 + growth; cs.pop *= 1 + 0.0006; let trade = 0; for (const t of cs.trade) if (G.cs[t].alive) trade += 0.0005; cs.gdp *= 1 + trade;
     for (const s of G.sanc) if (s[1] === i) cs.gdp *= 0.994;
-    const R = cs.gdp / 12 * cs.tax * (isP ? [1.6, 1, 0.92, 0.82][G.diff] || 1 : 1);
+    const R = cs.gdp / 12 * cs.tax * (isP ? [1.6, 1.12, 0.95, 0.82][G.diff] || 1 : 1);
     const b = cs.bud; const milF = R * b.mil, rdF = R * b.rd, soc = R * b.soc;
     cs.treasury += soc * 0.4 + (cs.treasury < 0 ? 0 : 0); cs.R = R;
     // 연구
