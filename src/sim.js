@@ -47,7 +47,7 @@ export function newGame(opt) {
     const gdp = c.gdp * gm * ((sc.gdpC && sc.gdpC[c.i2]) || 1); const mil = c.mil * (sc.milBase ?? 1) * m * (sc.gdpMult && gm < 1 ? 1 : 1);
     const tax = 0.2; const R0 = gdp / 12 * tax;
     const bm = Math.max(0.02, Math.min(0.7, mil / Math.max(1, gdp * tax)));
-    const cs = { id: i, alive: playable(i), pop: Math.round(c.pop * (sc.popMult || 1)), gdp, treasury: Math.round(R0 * 3), pts: 0, target: 0, stab: 62 + Math.round(rnd(G) * 16), tax, bud: { mil: round2(bm), rd: 0.05, soc: round2(1 - bm - 0.05) }, tech: [sc.tech || 0, sc.tech || 0, sc.tech || 0, sc.tech || 0], rp: [0, 0, 0, 0], rsel: 0, R0, aggr: 0.15 + rnd(G) * 0.6, bloc: null, al: [], nap: [], trade: [], nuc: sc.nukes ? c.nuc : 0, fat: 0, tpts: 0, ally0: [], cap: i, name: c.ko, big: 0 };
+    const cs = { id: i, alive: playable(i), pop: Math.round(c.pop * (sc.popMult || 1)), gdp, treasury: Math.round(R0 * 3), pts: 0, target: 0, stab: 62 + Math.round(rnd(G) * 16), tax, bud: { mil: round2(bm), rd: 0.05, soc: round2(1 - bm - 0.05) }, tech: [sc.tech || 0, sc.tech || 0, sc.tech || 0, sc.tech || 0], rp: [0, 0, 0, 0], rsel: 0, R0, aggr: 0.15 + rnd(G) * 0.6, bloc: null, inv: 0.1, rate: 0.06, infl: 0.02, ig: 0, debt: 0, al: [], nap: [], trade: [], nuc: sc.nukes ? c.nuc : 0, fat: 0, tpts: 0, ally0: [], cap: i, name: c.ko, big: 0 };
     if (!cs.alive) cs.pop = 0;
     G.cs.push(cs); G.terr.push(i);
   }
@@ -60,7 +60,7 @@ export function newGame(opt) {
   // 시나리오 초기 전쟁
   for (const [a, d] of sc.wars || []) { const A = BY_I2[a], D = BY_I2[d]; if (A != null && D != null) declareWar(G, A, D, true); }
   if (opt.player != null) { const p = G.cs[opt.player]; p.aggr = 0; p.R0 *= [2.5, 1.12, 0.95, 0.82][G.diff] || 1; }
-  G.endDay = Math.round(sc.years * 365);
+  G.endDay = Math.round(sc.years * 365); if (opt.long) { G.long = true; G.endDay = 365 * 80; }
   if (opt.player != null) { G.rank0 = rankOf(G, opt.player); G.area0 = areaShare(G, opt.player); }
   note(G, `${sc.ko} 시나리오가 시작됐다.`, 'sys');
   return G;
@@ -202,10 +202,30 @@ function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 �
     for (const f of G.F.slice()) if (f.tid === t) G.F.splice(G.F.indexOf(f), 1);
   }
 }
+export const ECON = { on: true, invK: 0.04, catchExp: 0.35, rateMin: 0.01, rateMax: 0.15 }; // 경제 성장 시스템(투자·금리·인플레·부채). on:false면 기존 성장
+function gpcOf(c) { return c.gdp / Math.max(1, c.pop); }
+function econStep(G, i, cs, isP) { // 월별: 투자 효과(수확체감·지연), 금리/인플레, 부채 이자와 위기
+  if (!ECON.on) return { mul: 1, add: 0 };
+  if (G.gpcRef == null || G.day % 90 === 0) { let m = 0; for (const c of G.cs) if (c.alive && c.pop > 3e6) m = Math.max(m, gpcOf(c)); G.gpcRef = m; }
+  const rel = Math.max(1, G.gpcRef / Math.max(1e-9, gpcOf(cs))); const catchup = Math.min(5, Math.pow(rel, ECON.catchExp));
+  const R = cs.gdp / 12 * cs.tax; let inv = Math.max(0, Math.min(0.45, cs.inv)); const cost = R * inv * 0.6; if (cs.treasury < cost) inv = cs.treasury > 0 ? inv * cs.treasury / cost : 0; cs.treasury -= R * inv * 0.6; const iFrac = R * inv / Math.max(1, cs.gdp / 12); // 월 GDP 대비 투자율
+  const stabF = Math.max(0, Math.min(1.2, (cs.stab - 30) / 50)); const raw = ECON.invK * iFrac * catchup * stabF;
+  cs.ig = cs.ig * 0.9 + raw * 0.1; // 6~24개월 지연
+  const rate = Math.max(ECON.rateMin, Math.min(ECON.rateMax, cs.rate)); const rateMul = Math.max(0.6, Math.min(1.3, 1 + (0.06 - rate) * 3));
+  const annual = cs.ig * 12; const target = 0.02 + Math.max(0, 0.07 - rate) * 1.5 + Math.max(0, annual - 0.08) * 0.6; cs.infl += (target - cs.infl) * 0.08;
+  let add = cs.ig * rateMul; const over = Math.max(0, cs.infl - 0.06); add -= over * 0.05; if (over > 0.1) cs.stab -= 0.15;
+  if (cs.debt > 0) { const interest = cs.debt * (rate + 0.02) / 12; cs.treasury -= interest; if (cs.debt > cs.gdp * 0.9 && rnd(G) < 0.1) { cs.gdp *= 0.9; cs.stab -= 15; cs.debt *= 0.5; note(G, `${cs.name}에서 부채 위기가 터졌다. 긴축과 경기 침체가 이어진다.`, 'event'); } }
+  return { mul: rateMul > 1 ? 1 + (rateMul - 1) * 0.5 : rateMul, add };
+}
+export const gdpInfl = (G, a) => G.cs[a].gdp + vassalsOf(G, a).reduce((s, v) => s + G.cs[v].gdp, 0); // 영향권(본국+보호령) GDP
+export function econRank(G, a) { const m = gdpInfl(G, a); let r = 1; for (let i = 0; i < N; i++) if (i !== a && G.cs[i].alive && !(G.vas && G.vas[i] === a) && gdpInfl(G, i) > m) r++; return r; }
+export function borrow(G, a) { const c = G.cs[a]; if (!c.alive) return { ok: false, msg: '불가' }; if (c.debt > c.gdp * 0.6) return { ok: false, msg: '부채가 너무 많아 더 빌릴 수 없다.' }; const amt = c.R0 * 12; c.treasury += amt; c.debt += amt; return { ok: true, msg: `국채를 발행해 ${Math.round(amt)} 조달했다. 이자가 매달 나가고 부채가 GDP의 90%를 넘으면 위기가 터진다.` }; }
+export function repay(G, a) { const c = G.cs[a]; const amt = Math.min(c.debt, c.treasury * 0.5); if (amt <= 0) return { ok: false, msg: '갚을 돈이 없다.' }; c.treasury -= amt; c.debt -= amt; return { ok: true, msg: '부채를 일부 갚았다.' }; }
 export const COVERT = { // 첩보·비밀공작 (비용은 R0 배수, 쿨다운 일)
   split: { ko: '동맹 이간', desc: '공작 대상의 가장 강한 동맹국과의 동맹을 갈라놓는다.', cost: 3, cd: 60 },
   agit: { ko: '선동', desc: '공작 대상의 안정도를 크게 떨어뜨린다.', cost: 2, cd: 60 },
   sabo: { ko: '파괴 공작', desc: '공작 대상의 부대와 경제에 타격을 준다.', cost: 3, cd: 90 },
+  fin: { ko: '금융 압박', desc: '공작 대상의 국고·통화를 흔들어 국고와 GDP를 깎고 인플레를 올린다. 같은 나라에 반복할수록 효과가 줄어든다.', cost: 4, cd: 120 },
   coup: { ko: '쿠데타 지원', desc: '안정도 35 미만인 나라에서만. 성공하면 친(親)정권이 들어서 내 보호령이 된다.', cost: 6, cd: 180 },
 };
 export const strongestAlly = (G, b, not) => { let best = null, bp = -1; for (const x of G.cs[b].al) { if (x === not || !G.cs[x].alive) continue; const p = power(G, x); if (p > bp) { bp = p; best = x; } } return best; };
@@ -219,11 +239,13 @@ export function covertInfo(G, a, b, kind) {
 export function covert(G, a, b, kind) {
   const inf = covertInfo(G, a, b, kind); if (inf.why) return { ok: false, msg: inf.why };
   const A = G.cs[a], B = G.cs[b]; A.treasury -= inf.cost; G.cd = G.cd || {}; G.cd['cv' + kind + a + '_' + b] = G.day + COVERT[kind].cd;
-  if (rnd(G) >= inf.chance) { const seen = rnd(G) < 0.6; if (seen) { addRel(G, a, b, -25); for (const x of B.al) if (G.cs[x].alive) addRel(G, a, x, -6); note(G, `${iga(B.name)} ${A.name}의 공작원을 적발했다.`, 'dipl'); return { ok: false, msg: `${COVERT[kind].ko} 실패. 공작이 발각되어 ${B.name}과의 관계가 나빠졌다.` }; } return { ok: false, msg: `${COVERT[kind].ko} 실패. 들키지는 않았다.` }; }
+  if (rnd(G) >= inf.chance) { const seen = rnd(G) < 0.6; if (seen) { addRel(G, a, b, -25); if (power(G, b) > power(G, a)) { A.gdp *= 0.995; A.stab -= 2; } for (const x of B.al) if (G.cs[x].alive) addRel(G, a, x, -6); note(G, `${iga(B.name)} ${A.name}의 공작원을 적발했다.`, 'dipl'); return { ok: false, msg: `${COVERT[kind].ko} 실패. 공작이 발각되어 ${B.name}과의 관계가 나빠졌다.` }; } return { ok: false, msg: `${COVERT[kind].ko} 실패. 들키지는 않았다.` }; }
+  G.cvn = G.cvn || {}; const nk = b + kind, rep = G.cvn[nk] || 0; G.cvn[nk] = rep + 1; const dec = 1 / (1 + 0.6 * rep); // 반복할수록 효과 감소
   let msg = '';
+  if (kind === 'fin') { B.treasury *= 1 - 0.25 * dec; B.gdp *= 1 - 0.015 * dec; B.infl = (B.infl || 0.02) + 0.02 * dec; msg = `${B.name}의 국고와 통화가 흔들렸다.`; }
   if (kind === 'split') { const x = strongestAlly(G, b, a); B.al = B.al.filter(k => k !== x); G.cs[x].al = G.cs[x].al.filter(k => k !== b); addRel(G, b, x, -40); msg = `${G.cs[b].name}와 ${G.cs[x].name}의 동맹을 갈라놓았다.`; note(G, `${gwa(B.name)} ${iga(G.cs[x].name)} 동맹이 이간책으로 깨졌다.`, 'dipl'); }
-  if (kind === 'agit') { B.stab = Math.max(0, B.stab - 12); B.gdp *= 0.98; msg = `${B.name}의 안정도가 크게 흔들렸다.`; }
-  if (kind === 'sabo') { for (const u of G.U) if (u.o === b) { const n = u.sz * 0.85; B.pts += n - u.sz; u.sz = n; } B.gdp *= 0.97; B.stab -= 3; msg = `${B.name}의 부대와 경제가 타격을 입었다.`; }
+  if (kind === 'agit') { B.stab = Math.max(0, B.stab - 12 * dec); B.gdp *= 1 - 0.02 * dec; msg = `${B.name}의 안정도가 크게 흔들렸다.`; }
+  if (kind === 'sabo') { for (const u of G.U) if (u.o === b) { const n = u.sz * (1 - 0.15 * dec); B.pts += n - u.sz; u.sz = n; } B.gdp *= 1 - 0.03 * dec; B.stab -= 3; msg = `${B.name}의 부대와 경제가 타격을 입었다.`; }
   if (kind === 'coup') { G.vas = G.vas || {}; G.vas[b] = a; if (!A.al.includes(b)) A.al.push(b); if (!B.al.includes(a)) B.al.push(a); for (const x of B.al.slice()) if (x !== a) { B.al = B.al.filter(k => k !== x); G.cs[x].al = G.cs[x].al.filter(k => k !== b); } B.stab = 50; addRel(G, a, b, 40); msg = `${B.name}에서 쿠데타가 성공해 친정권이 들어섰다.`; note(G, `${B.name}에서 쿠데타가 일어나 ${A.name}의 보호령이 되었다.`, 'fall', b); }
   return { ok: true, msg };
 }
@@ -459,9 +481,10 @@ function monthly(G) {
   const warCount = G.W.length;
   for (let i = 0; i < N; i++) {
     const cs = G.cs[i]; if (!cs.alive) continue; const isP = i === G.player;
-    const eco = 1 + cs.tech[3] * 0.012; const growth = (0.0016 + (cs.stab - 50) / 50 * 0.0008) * eco - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.0012 : 0);
+    const eco = 1 + cs.tech[3] * 0.012; const econ = econStep(G, i, cs, isP);
+    const growth = (0.0016 + (cs.stab - 50) / 50 * 0.0008) * eco * econ.mul + econ.add - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.0012 : 0);
     cs.gdp *= 1 + growth; cs.pop *= 1 + 0.0006; let trade = 0; for (const t of cs.trade) if (G.cs[t].alive) trade += 0.0005; cs.gdp *= 1 + trade;
-    for (const s of G.sanc) if (s[1] === i) cs.gdp *= 0.994;
+    { let sh = 0; for (const s of G.sanc) if (s[1] === i && G.cs[s[0]].alive) sh += G.cs[s[0]].gdp; if (sh > 0) cs.gdp *= 1 - Math.min(0.005, 0.004 * Math.sqrt(sh / Math.max(1, cs.gdp))); } // 제재 연합: 제재국 GDP 합이 클수록 효과 (단독 약소국은 거의 무력)
     const R = cs.gdp / 12 * cs.tax * (isP ? [2.5, 1.12, 0.95, 0.82][G.diff] || 1 : 1);
     const b = cs.bud; const milF = R * b.mil, rdF = R * b.rd, soc = R * b.soc;
     cs.treasury += soc * 0.4 + (cs.treasury < 0 ? 0 : 0); cs.R = R;
@@ -559,6 +582,7 @@ function checkEnd(G) {
   if (p != null) {
     const a = areaShare(G, p); if (!G.cs[p].alive) return endGame(G, 'defeat');
     if (G.rank0 == null) { G.rank0 = rankOf(G, p); G.area0 = a; }
+    if (G.long && G.day % 30 === 0 && econRank(G, p) === 1) return endGame(G, 'econ');
     if (influence(G, p) >= goalArea(G)) return endGame(G, 'hegemony');
     if (a >= 0.999 || G.cs.every((c, i) => !c.alive || i === p || false)) return endGame(G, 'conquest');
     if (G.cs[p].stab <= 0) return endGame(G, 'collapse');
@@ -571,6 +595,6 @@ export const rankOf = (G, o) => ranking(G).findIndex(x => x[0] === o) + 1;
 export const CHALLENGE = { useRank: false, useWorld: false, world: [0.008, 0.015, 0.15, 0.25], k: [1.4, 2, 1.2, 2], area: [0.08, 0.15, 0.3, 0.5], f: [0.8, 0.45, 0.3, 0] }; // 난이도별 도전 목표(입문·보통·어려움·극한). 되돌리려면 area를 0.5, f를 0으로
 export const goalArea = G => G.challenge ? (CHALLENGE.useRank ? CHALLENGE.area[G.diff] ?? 0.5 : CHALLENGE.useWorld ? CHALLENGE.world[G.diff] ?? 0.2 : Math.min(0.5, (G.area0 || 0.001) * (CHALLENGE.k[G.diff] ?? 2))) : 0.25;
 export const goalRank = G => G.challenge ? ((G.rank0 || 99) <= 4 ? (G.diff === 2 ? Math.ceil(G.rank0 * 0.5) : 1) : Math.max(1, Math.ceil((G.rank0 || 99) * (CHALLENGE.f[G.diff] ?? 0)))) : (G.rank0 || 99) <= 3 ? G.rank0 || 1 : Math.ceil((G.rank0 || 99) * (G.diff === 0 ? 0.85 : 0.7));
-export const goalText = G => G.challenge && !CHALLENGE.useRank ? `기간 안에 영향권(영토+보호령) 세계 ${(goalArea(G) * 100).toFixed(2)}% 이상${CHALLENGE.useWorld ? '' : ` (시작의 ${CHALLENGE.k[G.diff] ?? 2}배)`}` : `기간 안에 영토 ${Math.round(goalArea(G) * 100)}% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위${G.diff === 0 && !G.challenge ? ', 입문 완화' : ''})`;
+export const goalText = G => G.long ? `장기 모드: 영향권(본국+보호령) GDP 세계 1위 달성 (현재 ${econRank(G, G.player)}위, 최대 80년)` : G.challenge && !CHALLENGE.useRank ? `기간 안에 영향권(영토+보호령) 세계 ${(goalArea(G) * 100).toFixed(2)}% 이상${CHALLENGE.useWorld ? '' : ` (시작의 ${CHALLENGE.k[G.diff] ?? 2}배)`}` : `기간 안에 영토 ${Math.round(goalArea(G) * 100)}% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위${G.diff === 0 && !G.challenge ? ', 입문 완화' : ''})`;
 export function ranking(G) { const r = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) r.push([i, score(G, i)]); r.sort((a, b) => b[1] - a[1]); return r; }
 export { DATA, TOTAL_KM2, SCEN, BLOC_KO, LANDLOCKED, PTS_PER_M };

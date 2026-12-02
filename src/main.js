@@ -10,7 +10,7 @@ const ST = { own: '#7fb0d0', ally: '#86b896', hostile: '#d98a7c', neutral: '#a8a
 const SPEEDS = [0, 2, 6, 16, 40], SPLBL = ['', '1×', '3×', '8×', '20×'];
 const CONT = { all: '전체', Asia: '아시아', Europe: '유럽', Africa: '아프리카', 'North America': '북아메리카', 'South America': '남아메리카', Oceania: '오세아니아' };
 const DIFF = ['입문', '보통', '어려움', '극한'];
-const KIND_KO = { hegemony: '패권 달성', rank: '순위 목표 달성', conquest: '세계 정복', time: '기간 종료', defeat: '패배', collapse: '정부 붕괴', nuclear: '핵전쟁' };
+const KIND_KO = { econ: '경제 1위 달성', hegemony: '패권 달성', rank: '순위 목표 달성', conquest: '세계 정복', time: '기간 종료', defeat: '패배', collapse: '정부 붕괴', nuclear: '핵전쟁' };
 const $ = s => document.querySelector(s);
 const r2 = x => Math.round(x * 100) / 100;
 const hashN = n => { let h = (n * 2654435761) >>> 0; return h % 1000; };
@@ -238,7 +238,7 @@ function setupModal(spectate) {
   modal(`<div class="ph"><span class="ser">${spectate ? '관전 설정' : esc(c.ko) + ' · 게임 설정'}</span><button data-a="close">닫기</button></div><div class="mbody">
   <div class="lbl">시나리오</div><div class="seg" id="s-sc">${Object.values(SCEN).map(s => `<button data-a="scen" data-v="${s.id}" class="${S.scen === s.id ? 'on' : ''}">${s.ko}</button>`).join('')}</div><p class="dim sm">${esc(sc.desc)}</p>
   ${spectate ? '' : `<div class="lbl">난이도</div><div class="seg">${DIFF.map((d, i) => `<button data-a="diff" data-v="${i}" class="${S.diff === i ? 'on' : ''}">${d}</button>`).join('')}</div>
-  ${S.diff === 0 ? `<p class="dim sm"><b class="br">입문 추천</b> 처음 몇 년은 선전포고를 미루세요. 예산에서 군비를 올리고 국고를 부대 모집에 쓰면 순위가 오릅니다. 안정도가 45 아래면 복지를 올리세요. 목표는 시작 순위의 85%입니다.</p>` : ''}<div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (영토 25% 또는 순위 목표)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (난이도별 영토·순위 목표)</button></div>`}
+  ${S.diff === 0 ? `<p class="dim sm"><b class="br">입문 추천</b> 처음 몇 년은 선전포고를 미루세요. 예산에서 군비를 올리고 국고를 부대 모집에 쓰면 순위가 오릅니다. 안정도가 45 아래면 복지를 올리세요. 목표는 시작 순위의 85%입니다.</p>` : ''}<div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (영토 25% 또는 순위 목표)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (난이도별 영토·순위 목표)</button><button data-a="mode" data-v="long" class="${S.mode === 'long' ? 'on' : ''}">장기 (경제 1위, 최대 80년)</button></div>`}
   <div class="lbl">시드 <span class="dim">같은 시드는 같은 전개로 시작합니다</span></div><div class="seedrow"><input id="seed" type="search" value="${esc(S.seed)}" maxlength="24"><button data-a="reseed">새 시드</button></div>
   <div class="btns2"><button class="pri" data-a="${spectate ? 'startwatch' : 'start'}">${spectate ? '관전 시작' : '시작'}</button><button data-a="copylink">시드 링크 복사</button></div></div>`);
   $('#seed').addEventListener('input', e => { S.seed = e.target.value.trim() || S.seed; });
@@ -267,13 +267,13 @@ function copyLink() {
   (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('시드 링크를 복사했습니다.', 'ok'), () => { modal(`<div class="ph"><span class="ser">시드 링크</span><button data-a="close">닫기</button></div><div class="mbody"><input type="search" value="${esc(url)}" style="user-select:text"></div>`); });
 }
 function readHash() {
-  if (!location.hash) return; try { const p = new URLSearchParams(location.hash.slice(1)); const i = BY_I2[p.get('c')]; if (i != null) S.sel = i; if (SCEN[p.get('s')]) S.scen = p.get('s'); if (p.get('d') != null) S.diff = Math.max(0, Math.min(3, +p.get('d') || 0)); if (p.get('m')) S.mode = p.get('m') === 'challenge' ? 'challenge' : 'normal'; if (p.get('seed')) S.seed = p.get('seed'); } catch (e) { }
+  if (!location.hash) return; try { const p = new URLSearchParams(location.hash.slice(1)); const i = BY_I2[p.get('c')]; if (i != null) S.sel = i; if (SCEN[p.get('s')]) S.scen = p.get('s'); if (p.get('d') != null) S.diff = Math.max(0, Math.min(3, +p.get('d') || 0)); if (p.get('m')) S.mode = ['challenge', 'long'].includes(p.get('m')) ? p.get('m') : 'normal'; if (p.get('seed')) S.seed = p.get('seed'); } catch (e) { }
 }
 
 // ---------- 게임 시작·종료 ----------
 function startGame(spectate) {
   closeModal(); if (!S.seed) S.seed = seedNew();
-  const opt = { scenario: S.scen, seed: S.seed, diff: S.diff, player: spectate ? null : S.sel, goal: S.mode === 'challenge' ? 'conquest' : 'hegemony', challenge: S.mode === 'challenge' };
+  const opt = { scenario: S.scen, seed: S.seed, diff: S.diff, player: spectate ? null : S.sel, goal: S.mode === 'challenge' ? 'conquest' : 'hegemony', challenge: S.mode === 'challenge', long: S.mode === 'long' };
   S.G = Sim.newGame(opt); if (spectate) S.G.deleg = 'full'; else S.G.deleg = false; afterLoad(spectate);
 }
 function afterLoad(spectate) {
@@ -290,7 +290,7 @@ const ACH = [
   { id: 'nuclear', ko: '인류의 겨울', desc: '핵전쟁으로 문명이 끝난다. (달성하지 않는 편이 좋습니다)' }, { id: 'warlord', ko: '전쟁광', desc: '한 판에서 10개 이상의 영토를 점령한다.' },
 ];
 function finishRun() {
-  const g = G(), o = g.over, p = g.player; if (p == null || g.logged) return; g.logged = 1; const win = ['hegemony', 'conquest', 'rank'].includes(o.kind);
+  const g = G(), o = g.over, p = g.player; if (p == null || g.logged) return; g.logged = 1; const win = ['hegemony', 'conquest', 'rank', 'econ'].includes(o.kind);
   const runs = store.get('wws2.runs', []); runs.unshift({ c: DATA[p].ko, sc: SCEN[g.scenario].ko, kind: KIND_KO[o.kind], score: o.score, date: new Date().toLocaleDateString('ko-KR') }); store.set('wws2.runs', runs.slice(0, 40));
   const ach = store.get('wws2.ach', {}), got = []; const give = id => { if (!ach[id]) { ach[id] = Date.now(); got.push(ACH.find(a => a.id === id).ko); } };
   if (win) { give('win'); const cl = store.get('wws2.cleared', {}); cl[DATA[p].i2] = 1; store.set('wws2.cleared', cl); if (o.kind === 'hegemony') give('hegemony'); if (o.kind === 'conquest' || g.challenge) give('conquest'); if (DATA[p].gdp < 1e5) give('small'); if (['cold', 'ww2', 'ww1'].includes(g.scenario)) give(g.scenario); }
@@ -298,7 +298,7 @@ function finishRun() {
   store.set('wws2.ach', ach); g._got = got;
 }
 function endModal() {
-  const g = G(), o = g.over; finishRun(); const win = ['hegemony', 'conquest', 'rank'].includes(o.kind), p = g.player;
+  const g = G(), o = g.over; finishRun(); const win = ['hegemony', 'conquest', 'rank', 'econ'].includes(o.kind), p = g.player;
   const rk = Sim.ranking(g).slice(0, 8);
   modal(`<div class="ph"><span class="ser ${win ? 'br' : ''}">${win ? '승리' : o.kind === 'time' ? '시나리오 종료' : '패배'} · ${KIND_KO[o.kind]}</span></div><div class="mbody">
   ${p != null ? `<div class="kv"><span class="dim">점수</span><b>${o.score}</b></div><div class="kv"><span class="dim">보유 영토</span><b>${(o.area * 100).toFixed(1)}%</b></div><div class="kv"><span class="dim">경과</span><b>${Sim.dateStr(g, 0)} → ${Sim.dateStr(g, o.day)}</b></div><div class="kv"><span class="dim">점령한 영토</span><b>${g.cs[p].capt || 0}</b></div>` : ''}
@@ -395,6 +395,9 @@ function renderPop() {
     else h = head('국정 · 예산과 세율') + `<div class="pr"><div class="g"><b>군비</b><small>전력 증강과 유지</small></div><input type="range" min="0" max="70" value="${Math.round(c.bud.mil * 100)}" data-b="mil" class="w60"><b id="bv-mil" class="w40">${Math.round(c.bud.mil * 100)}%</b></div>
     <div class="pr"><div class="g"><b>연구</b><small>선택한 연구 분야에 투자</small></div><input type="range" min="0" max="30" value="${Math.round(c.bud.rd * 100)}" data-b="rd" class="w60"><b id="bv-rd" class="w40">${Math.round(c.bud.rd * 100)}%</b></div>
     <div class="pr"><div class="g"><b>복지·안정</b><small>나머지 자동 배분. 높을수록 안정도가 오릅니다</small></div><span class="w60"></span><b id="bv-soc" class="w40">${Math.round(c.bud.soc * 100)}%</b></div>
+    <div class="pr"><div class="g"><b>투자</b><small>인프라·교육·산업. 국고에서 나가고 6~24개월 뒤 성장률로 돌아옵니다. 가난한 나라일수록 효과가 큽니다</small></div><input type="range" min="0" max="45" value="${Math.round(c.inv * 100)}" data-b="inv" class="w60"><b id="bv-inv" class="w40">${Math.round(c.inv * 100)}%</b></div>
+    <div class="pr"><div class="g"><b>금리</b><small>낮으면 성장이 빨라지지만 인플레가 오릅니다 (현재 인플레 ${(c.infl * 100).toFixed(1)}%)</small></div><input type="range" min="1" max="15" value="${Math.round(c.rate * 100)}" data-b="rate" class="w60"><b id="bv-rate" class="w40">${Math.round(c.rate * 100)}%</b></div>
+    <div class="pr"><div class="g"><b>부채 ${(c.debt / Math.max(1, c.gdp) * 100).toFixed(0)}%</b><small>국채로 국고를 채워 선투자. 이자가 나가고 GDP의 90%를 넘으면 위기</small></div><button data-a="borrow">국채 발행</button><button data-a="repay">상환</button></div>
     <div class="pr"><div class="g"><b>세율</b><small>높을수록 수입이 늘지만 안정도가 떨어집니다</small></div><input type="range" min="10" max="45" value="${Math.round(c.tax * 100)}" data-b="tax" class="w60"><b id="bv-tax" class="w40">${Math.round(c.tax * 100)}%</b></div>
     <div class="pr" style="display:block"><div class="g" style="margin-bottom:6px"><b>운영 방식</b></div><div class="seg" style="width:100%">${[[false, '직접'], [true, '군사 위임'], ['full', '약한 전권'], ['auto', '강한 전권']].map(([v, t]) => `<button data-a="deleg" data-v="${v}" class="${g.deleg === v ? 'on' : ''}" style="flex:1">${t}</button>`).join('')}</div>
     <small style="display:block;margin-top:6px;line-height:1.5">${{ false: '모든 것을 직접 지휘합니다.', true: '군사 위임: 부대 이동·공격만 AI가 맡습니다. 예산·외교·이벤트는 직접.', full: '약한 전권: 군사에 더해 예산, 이벤트 선택, 휴전 수락, 연구, 부대 편성까지. 세율, 외교, 선전포고, 핵은 직접.', auto: '강한 전권: 세율·예산·외교(동맹·불가침·무역·관계 개선)·선전포고·휴전·부대·연구·이벤트·핵 사용까지 전부 AI가 결정합니다. 구경만 해도 끝까지 진행됩니다. 일시정지나 Space로 멈추고 "직접"을 누르면 언제든 되돌립니다.' }[g.deleg]}</small></div>
@@ -444,8 +447,8 @@ function uiInput(e) {
   const t = e.target; if (t.id === 'wq') { S.wq = t.value; const pos = t.selectionStart; renderPop(); const n = $('#wq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return; }
   if (t.id === 'dq') { $('#dlist').innerHTML = dipList(t.value.trim()); return; }
   if (!t.dataset.b) return; const c = G().cs[G().player], k = t.dataset.b, v = +t.value / 100;
-  if (k === 'tax') c.tax = v; else { c.bud[k] = v; if (c.bud.mil + c.bud.rd > 1) { if (k === 'mil') c.bud.rd = r2(1 - c.bud.mil); else c.bud.mil = r2(1 - c.bud.rd); } c.bud.soc = r2(1 - c.bud.mil - c.bud.rd); }
-  for (const x of ['mil', 'rd', 'soc', 'tax']) { const el = $('#bv-' + x); if (el) el.textContent = Math.round((x === 'tax' ? c.tax : c.bud[x]) * 100) + '%'; }
+  if (k === 'tax') c.tax = v; else if (k === 'inv') c.inv = v; else if (k === 'rate') c.rate = Math.max(0.01, v); else { c.bud[k] = v; if (c.bud.mil + c.bud.rd > 1) { if (k === 'mil') c.bud.rd = r2(1 - c.bud.mil); else c.bud.mil = r2(1 - c.bud.rd); } c.bud.soc = r2(1 - c.bud.mil - c.bud.rd); }
+  for (const x of ['mil', 'rd', 'soc', 'tax', 'inv', 'rate']) { const el = $('#bv-' + x); if (el) el.textContent = Math.round((x === 'tax' ? c.tax : x === 'inv' ? c.inv : x === 'rate' ? c.rate : c.bud[x]) * 100) + '%'; }
 }
 function uiClick(e) { const b = e.target.closest('[data-a]'); if (!b || b.closest('#sel-root')) return; act(b.dataset.a, b.dataset.v); }
 ui.addEventListener('click', uiClick); ui.addEventListener('input', uiInput);
@@ -465,6 +468,8 @@ function act(a, v) {
     case 'stance': g.stance = v; setAggr(g); renderPop(); toast(`AI 성향: ${Sim.STANCE[v].ko}`, 'ok'); break;
     case 'tgtpause': S.tgtPause = S.tgtPause === false; toast(S.tgtPause === false ? '적기 자동 일시정지를 껐다.' : '적기가 되면 알림과 함께 자동 일시정지한다.', 'ok'); renderCard(); break;
     case 'settgt': { const o = +v; g.tgt = g.tgt === o ? null : o; g.tgtSince = g.day; S.tgtLv = null; toast(g.tgt != null ? `${g.cs[o].name}을 공략국으로 지정했다. ` + (() => { const t = Sim.timing(g, p, o); return t.level === 'risk' && t.allies > 0 ? `동맹국 ${t.allies}곳 전력까지 합쳐 아직 위험하다(전력비 ${t.ratio.toFixed(1)}). 첩보 공작의 동맹 이간으로 막힘을 풀 수 있다.` : t.level === 'war' ? '' : `현재 전력비 ${t.ratio.toFixed(1)}배.`; })() :  '공략국 지정을 해제했다.', 'ok'); renderCard(); break; }
+    case 'borrow': { const r = Sim.borrow(g, p); toast(r.msg, r.ok ? 'ok' : 'bad'); renderPop(); renderTop(); break; }
+    case 'repay': { const r = Sim.repay(g, p); toast(r.msg, r.ok ? 'ok' : 'bad'); renderPop(); renderTop(); break; }
     case 'covmenu': covModal(+v); break;
     case 'cov': { const [k, o] = v.split(':'); const r = Sim.covert(g, p, +o, k); toast(r.msg, r.ok ? 'ok' : 'bad'); covModal(+o); renderTop(); renderCard(); break; }
     case 'relmenu': relModal(+v); break;
