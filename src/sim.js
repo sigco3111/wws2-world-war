@@ -185,6 +185,21 @@ export function protect(G, a, b) {
   if (!G.cs[a].al.includes(b)) G.cs[a].al.push(b); if (!G.cs[b].al.includes(a)) G.cs[b].al.push(a); addRel(G, a, b, 15);
   note(G, `${iga(G.cs[b].name)} ${G.cs[a].name}의 보호령이 되었다.`, 'dipl'); return { ok: true, msg: `${G.cs[b].name}을 보호령으로 편입했다.` };
 }
+export const DYN = { warMul: 2, warCapAdd: 2, revolt: true, base: 0.006, unrest: 0.03 }; // 세계 동적화 스위치: 점령지 반란·독립 (revolt:false로 끄기)
+function secession(G) { // 점령지는 안정도가 낮을수록 반란으로 떨어져 나간다
+  if (!DYN.revolt) return; const sc = SCEN[G.scenario];
+  for (let t = 0; t < N; t++) {
+    const o = G.terr[t]; if (o === t || !playable(t) || !G.cs[o].alive) continue; const O = G.cs[o];
+    if (atWar(G, o, t) || (G.F || []).some(f => f.tid === t)) continue;
+    const p = DYN.base + Math.max(0, (55 - O.stab) / 55) * DYN.unrest; if (rnd(G) >= p) continue;
+    const T = G.cs[t]; G.terr[t] = t; const pop = Math.min(O.pop * 0.5, DATA[t].pop * (sc.popMult || 1)); const gdp = O.pop > 0 ? O.gdp * pop / O.pop : 0;
+    O.pop -= pop; O.gdp -= gdp * 0.95; O.stab -= 3;
+    if (!T.alive) { T.alive = true; T.pop = pop; T.gdp = gdp; T.treasury = T.R0 * 2; T.stab = 55; T.al = []; T.nap = []; T.trade = []; T.pts = 0; T.target = 0; } else { T.pop += pop; T.gdp += gdp; }
+    addRel(G, t, o, -30); G.truce[t < o ? t + ',' + o : o + ',' + t] = G.day + 365;
+    note(G, `${iga(T.name)} ${O.name}에서 반란으로 독립했다.`, 'fall', t);
+    for (const f of G.F.slice()) if (f.tid === t) G.F.splice(G.F.indexOf(f), 1);
+  }
+}
 function vassalCheck(G) { for (const b of Object.keys(G.vas || {})) { const a = G.vas[b]; const bad = !G.cs[b].alive ? 'x' : !G.cs[a].alive || rel(G, a, +b) < 10 || G.cs[a].stab < 25 ? 'free' : null; if (bad) { delete G.vas[b]; if (bad === 'free') note(G, `${iga(G.cs[b].name)} ${G.cs[a].name}의 보호에서 벗어나 독립했다.`, 'dipl'); } else if (rnd(G) < 0.3) addRel(G, a, +b, 1); } }
 function autoProtect(G, p) { // 강한 위임: 약한 이웃과 관계를 쌓아 보호령으로 편입
   const seen = new Set(); const me = G.cs[p]; if (G.vas && G.vas[p] != null) return; if (warsOf(G, p).length || me.treasury < me.R0 * PROTECT.cost * 1.5) return;
@@ -410,7 +425,7 @@ function aiMilitary(G) {
 
 // ---------- 월간 ----------
 function monthly(G) {
-  vassalCheck(G); if (G.player != null && G.deleg === 'auto' && G.stance !== 'peace' && (G.stance === 'total' || G.stance === 'war' || G.stance === 'bal')) autoProtect(G, G.player);
+  secession(G); vassalCheck(G); if (G.player != null && G.deleg === 'auto' && G.stance !== 'peace' && (G.stance === 'total' || G.stance === 'war' || G.stance === 'bal')) autoProtect(G, G.player);
   for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.98 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
   const sc = SCEN[G.scenario];
   const warCount = G.W.length;
@@ -438,7 +453,7 @@ function monthly(G) {
     if (!isP || G.deleg === 'full' || G.deleg === 'auto') aiEconomy(G, i);
   }
   // 외교·전쟁 AI
-  const capW = sc.warCap + (G.diff >= 2 ? 3 : 0);
+  const capW = sc.warCap + (G.diff >= 2 ? 3 : 0) + DYN.warCapAdd;
   const am = [0.6, 1, 1.4, 1.9][G.diff] || 1;
   for (let i = 0; i < N; i++) {
     const autoP = i === G.player && G.deleg === 'auto'; const cs = G.cs[i]; if (!cs.alive || (i === G.player && !autoP)) continue;
@@ -450,7 +465,7 @@ function monthly(G) {
     if (autoP) aiTarget(G, i);
     if (rnd(G) < 0.04) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.trade.includes(x) && x !== G.player && rel(G, i, x) > 5 && !atWar(G, i, x)); if (cand.length) propose(G, 'trade', i, cand[(rnd(G) * cand.length) | 0]); }
     // 선전포고
-    if (G.W.length < capW && !warsOf(G, i).length && !autoP && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1)) {
+    if (G.W.length < capW && !warsOf(G, i).length && !autoP && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1) * DYN.warMul) {
       const my = power(G, i); const cand = [];
       for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = power(G, o) + 0.5; const rr = rel(G, i, o); let sc3 = (autoP ? timing(G, i, o).ratio * 0.3 : my / th) + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (cs.stab > (G.stance === 'total' ? 20 : 55) && timing(G, i, o).ratio >= ({ bal: 3.2, war: 2.8, total: 2.4 }[G.stance || 'bal'] || 99)) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
       if (cand.length) { cand.sort((a, b) => b[1] - a[1]); declareWar(G, i, cand[0][0]); }
