@@ -30,7 +30,7 @@ const mine = () => S.G && S.G.player;
 const cam = { x: W / 2, y: H / 2, k: 1 };
 const cv = $('#map'), ctx = cv.getContext('2d'), ui = $('#ui');
 let cw = 0, ch = 0, dpr = 1, fitK = 1, ins = { l: 0, r: 0, t: 0, b: 0 }, anim = null;
-let prev = new Map(), acc = 0, wall = 0, UPOS = new Map(), prevHp = new Map(), flash = new Map();
+let prev = new Map(), acc = 0, wall = 0, UPOS = new Map(), CLUS = new Map(), prevHp = new Map(), flash = new Map();
 
 // ---------- 카메라 ----------
 const clampK = k => Math.max(fitK * 0.9, Math.min(fitK * 500, k));
@@ -140,12 +140,18 @@ function drawUnits() {
     const st = statusOf(u.o); const show = zoomed || S.unit === u.id || st === 'own' || (st === 'hostile' && u.ord) || (u.ord && u.ord.k === 'attack' && (statusOf(g.terr[u.ord.tid]) === 'own')); if (!show) continue;
     const [wx, wy] = unitPos(u); const [sx, sy] = w2s(wx, wy); if (sx < -40 || sy < -40 || sx > cw + 40 || sy > ch + 40) continue; vis.push({ u, st, sx, sy });
   }
-  const cl = []; for (const v of vis) { let c = cl.find(c => Math.hypot(c.x - v.sx, c.y - v.sy) < sz * 1.1); if (!c) cl.push(c = { x: v.sx, y: v.sy, m: [] }); c.m.push(v); }
-  for (const c of cl) { const n = c.m.length; if (n < 2) continue; const R = sz * (n <= 3 ? 0.85 : n <= 7 ? 1.25 : 1.9); c.m.forEach((v, i) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; v.sx = c.x + Math.cos(a) * R; v.sy = c.y + Math.sin(a) * R; }); }
+  const cl = []; for (const v of vis) { if (v.u.id === S.unit) continue; let c = cl.find(c => Math.hypot(c.x - v.sx, c.y - v.sy) < sz * 1.1); if (!c) cl.push(c = { x: v.sx, y: v.sy, m: [] }); c.m.push(v); }
   if (flash.size > 400) flash.clear();
-  UPOS = new Map(); for (const v of vis) UPOS.set(v.u.id, [v.sx, v.sy]);
+  UPOS = new Map(); CLUS = new Map(); const merged = new Set(); const badges = [];
+  const mergeAt = k < fitK * 9;
+  for (const c of cl) { const n = c.m.length; if (n < 2) continue;
+    if (mergeAt && n >= 3) { const sts = c.m.map(v => v.st); const st = sts.includes('own') ? 'own' : sts.includes('hostile') ? 'hostile' : sts.includes('ally') ? 'ally' : 'neutral'; badges.push({ x: c.x, y: c.y, n, st }); for (const v of c.m) { merged.add(v.u.id); UPOS.set(v.u.id, [c.x, c.y]); CLUS.set(v.u.id, c); } continue; }
+    const R = sz * (n <= 3 ? 0.85 : n <= 7 ? 1.25 : 1.9); c.m.forEach((v, i) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; v.sx = c.x + Math.cos(a) * R; v.sy = c.y + Math.sin(a) * R; }); }
+  for (const b of badges) { const r = sz * 0.62; ctx.beginPath(); ctx.arc(b.x, b.y, r + 2, 0, 7); ctx.fillStyle = 'rgba(5,6,8,.9)'; ctx.fill(); ctx.lineWidth = 1.6; ctx.strokeStyle = ST[b.st]; ctx.stroke(); ctx.font = `600 ${Math.round(sz * 0.55)}px ${FONT}`; ctx.fillStyle = ST[b.st]; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.n, b.x, b.y + 1); }
+  for (const v of vis) if (!merged.has(v.u.id)) UPOS.set(v.u.id, [v.sx, v.sy]);
   vis.sort((a, b) => (S.unit === a.u.id) - (S.unit === b.u.id));
   for (const { u, st, sx, sy } of vis) {
+    if (merged.has(u.id)) continue;
     const r = sz / 2 * (0.7 + Math.min(0.5, u.sz * 0.25)); const col = ST[st];
     ctx.beginPath(); ctx.arc(sx, sy, r + 2, 0, 7); ctx.fillStyle = 'rgba(5,6,8,.88)'; ctx.fill(); ctx.lineWidth = S.unit === u.id ? 2 : 1.2; ctx.strokeStyle = S.unit === u.id ? BRASS : col; ctx.stroke();
     const fl = flash.get(u.id); if (fl != null && wall - fl < 0.9) { const q = (wall - fl) / 0.9; ctx.beginPath(); ctx.arc(sx, sy, r + 3 + q * 12, 0, 7); ctx.lineWidth = 2; ctx.strokeStyle = `rgba(217,138,124,${0.9 * (1 - q)})`; ctx.stroke(); }
@@ -182,6 +188,7 @@ function click(sx, sy) {
   if (S.screen === 'select') { const i = pick(sx, sy); if (i != null && Sim.playable(i)) { S.sel = i; renderSelect(); scrollSel(); } return; }
   if (S.screen !== 'play') return; const g = G();
   const u = pickUnit(sx, sy);
+  if (u && CLUS.has(u.id) && !(S.unit && u.o !== mine())) { const c = CLUS.get(u.id); const [wx, wy] = s2w(c.x, c.y); goView(wx, wy, cam.k * 3.2, 0.7); return; }
   if (u) { if (u.o === mine()) { S.unit = u.id; S.card = null; } else if (S.unit) { const tt = pick(sx, sy); orderTo(tt != null ? tt : u.h); return; } else { S.unit = null; S.card = { o: u.o, t: u.h }; } renderCard(); return; }
   const t = pick(sx, sy); if (t == null) { S.unit = null; S.card = null; renderCard(); return; }
   if (S.unit != null && mine() != null) { orderTo(t); return; }
