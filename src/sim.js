@@ -334,7 +334,7 @@ function monthly(G) {
     const b = cs.bud; const milF = R * b.mil, rdF = R * b.rd, soc = R * b.soc;
     cs.treasury += soc * 0.4 + (cs.treasury < 0 ? 0 : 0); cs.R = R;
     // 연구
-    cs.rp[cs.rsel] += rdF; const cost = cs.R0 * 1.2 * (cs.tech[cs.rsel] + 1) * 6; if (cs.tech[cs.rsel] < 5 && cs.rp[cs.rsel] >= cost) { cs.rp[cs.rsel] -= cost; cs.tech[cs.rsel]++; if (isP) note(G, `연구 완료: ${TECH[cs.rsel][1]} ${cs.tech[cs.rsel]}단계`, 'tech'); if (!isP) cs.rsel = (cs.rsel + 1) % 4; }
+    cs.rp[cs.rsel] += rdF; const cost = cs.R0 * 1.2 * (cs.tech[cs.rsel] + 1) * 1.5; if (cs.tech[cs.rsel] < 5 && cs.rp[cs.rsel] >= cost) { cs.rp[cs.rsel] -= cost; cs.tech[cs.rsel]++; if (isP) note(G, `연구 완료: ${TECH[cs.rsel][1]} ${cs.tech[cs.rsel]}단계`, 'tech'); if (!isP) cs.rsel = (cs.rsel + 1) % 4; }
     // 군비 → 전력 목표
     cs.target = Math.max(0.5, milF * PTS_PER_M * 12 / 12 * 1); cs.target = milF * 12 * PTS_PER_M * (1 + cs.tech[0] * 0.02);
     const ratio = Math.max(0.92, Math.min(1.06, cs.target / Math.max(0.1, cs.pts)));

@@ -337,7 +337,7 @@ function renderPop() {
     <div class="pr"><div class="g"><b>연구</b><small>선택한 연구 분야에 투자</small></div><input type="range" min="0" max="30" value="${Math.round(c.bud.rd * 100)}" data-b="rd" class="w60"><b id="bv-rd" class="w40">${Math.round(c.bud.rd * 100)}%</b></div>
     <div class="pr"><div class="g"><b>복지·안정</b><small>나머지 자동 배분. 높을수록 안정도가 오릅니다</small></div><span class="w60"></span><b id="bv-soc" class="w40">${Math.round(c.bud.soc * 100)}%</b></div>
     <div class="pr"><div class="g"><b>세율</b><small>높을수록 수입이 늘지만 안정도가 떨어집니다</small></div><input type="range" min="10" max="45" value="${Math.round(c.tax * 100)}" data-b="tax" class="w60"><b id="bv-tax" class="w40">${Math.round(c.tax * 100)}%</b></div>
-    <div class="pr"><div class="g"><b>운영 방식</b><small>위임하면 인공지능이 대신 지휘합니다</small></div><div class="seg" style="width:210px">${[[false, '직접'], [true, '군사 위임'], ['full', '전권 위임']].map(([v, t]) => `<button data-a="deleg" data-v="${v}" class="${g.deleg === v ? 'on' : ''}">${t}</button>`).join('')}</div></div></div>`;
+    <div class="pr"><div class="g"><b>운영 방식</b><small>군사 위임: 부대 이동·공격 / 전권 위임: 예산, 이벤트·휴전 수락, 연구, 부대 편성까지. 외교와 선전포고는 항상 직접</small></div><div class="seg" style="width:210px">${[[false, '직접'], [true, '군사 위임'], ['full', '전권 위임']].map(([v, t]) => `<button data-a="deleg" data-v="${v}" class="${g.deleg === v ? 'on' : ''}">${t}</button>`).join('')}</div></div></div>`;
   } else if (S.tab === 'mil') {
     if (!c) h = head('군사') + '<div class="pr dim">관전 중입니다.</div></div>';
     else { const us = Sim.unitsOf(g, p); h = head(`군사 · 전력 ${Sim.power(g, p).toFixed(1)}`) + `<div class="pr"><div class="g"><b>부대 편성</b><small>국고에서 즉시 차감, 수도에 창설</small></div></div><div class="pr" style="flex-wrap:wrap;gap:6px">${Object.entries(TYPES).filter(([k]) => !(SCEN[g.scenario].noType || []).includes(k)).map(([k, t]) => { const cost = Math.round(1 * t.cost * 120 * (1 - c.tech[0] * 0.03)); return `<button data-a="recruit" data-v="${k}" ${c.treasury < cost ? 'disabled' : ''}><img class="ti" src="${iconURL(k)}"> ${t.ko} ${fmtM(cost)}</button>`; }).join('')}</div>
@@ -347,7 +347,7 @@ function renderPop() {
     h = head('외교') + `<div class="pr"><div class="g"><b>진행 중인 전쟁 ${g.W.length}</b></div></div>${g.W.slice(0, 12).map(w => { const inv = p != null && (w.A.includes(p) || w.D.includes(p)); const foe = inv ? (w.A.includes(p) ? w.D[0] : w.A[0]) : null; return `<div class="pr"><div class="g"><b>${esc(g.cs[w.A[0]].name)} ↔ ${esc(g.cs[w.D[0]].name)}</b><small>${w.A.length + w.D.length > 2 ? '참전 ' + (w.A.length + w.D.length) + '개국 · ' : ''}${Math.floor((g.day - w.start) / 30)}개월째</small></div>${inv ? `<button data-a="ceasefire" data-v="${w.id}">휴전 제안</button>` : ''}</div>`; }).join('')}<div class="pr"><div class="g"><b>국가 목록</b></div><input id="dq" type="search" placeholder="검색" class="w60" style="width:150px"></div><div id="dlist">${dipList('')}</div></div>`;
   } else if (S.tab === 'res') {
     if (!c) h = head('연구') + '<div class="pr dim">관전 중입니다.</div></div>';
-    else h = head('연구') + TECH.map(([k, ko], i) => { const cost = c.R0 * 1.2 * (c.tech[i] + 1) * 6; return `<div class="pr ${c.rsel === i ? 'sel' : ''}" data-a="rsel" data-v="${i}" style="cursor:pointer"><div class="g"><b>${ko} ${c.tech[i]}단계 ${c.rsel === i ? '· 연구 중' : ''}</b><small>${[ '지상 병력 비용 절감과 전투력', '해군 전투력', '공군 전투력', '경제 성장' ][i]}</small>${c.tech[i] < 5 ? bar(c.rp[i], cost) : '<small class="br">최대</small>'}</div></div>`; }).join('') + '</div>';
+    else h = head('연구') + TECH.map(([k, ko], i) => { const cost = c.R0 * 1.2 * (c.tech[i] + 1) * 1.5; return `<div class="pr ${c.rsel === i ? 'sel' : ''}" data-a="rsel" data-v="${i}" style="cursor:pointer"><div class="g"><b>${ko} ${c.tech[i]}단계 ${c.rsel === i ? '· 연구 중' : ''}</b><small>${[ '지상 병력 비용 절감과 전투력', '해군 전투력', '공군 전투력', '경제 성장' ][i]}</small>${c.tech[i] < 5 ? bar(c.rp[i], cost) : '<small class="br">최대</small>'}</div></div>`; }).join('') + '</div>';
   } else if (S.tab === 'rec') {
     const rk = Sim.ranking(g).slice(0, 10); h = head('기록') + `<div class="pr"><div class="g"><b>세계 순위</b></div></div>${rk.map(([i, s], n) => `<div class="pr" data-a="goto" data-v="${i}" style="cursor:pointer"><span class="w30">${n + 1}</span>${flag(i)}<div class="g"><b>${esc(g.cs[i].name)}${i === p ? ' (나)' : ''}</b><small>영토 ${(Sim.areaShare(g, i) * 100).toFixed(1)}%</small></div><b>${s}</b></div>`).join('')}
     <div class="pr"><div class="g"><b>저장</b><small>이 브라우저에 저장됩니다</small></div></div>${[1, 2, 3].map(n => { const m = store.get('wws2.save.' + n + '.meta', null); return `<div class="pr"><div class="g"><b>슬롯 ${n}</b><small>${m ? esc(m.txt) : '비어 있음'}</small></div><button data-a="save" data-v="${n}">저장</button><button data-a="load" data-v="${n}" ${m ? '' : 'disabled'}>불러오기</button></div>`; }).join('')}
@@ -437,11 +437,17 @@ function loop(ts) {
   if (g && S.screen === 'play' && !g.over && !g.pend && !$('#modal') && S.speed > 0) {
     acc += dt * SPEEDS[S.speed]; let n = 0;
     while (acc >= 1 && n < 10 && !g.over && !g.pend) { for (const u of g.U) { prev.set(u.id, [u.x, u.y]); prevHp.set(u.id, u.hp); } Sim.step(g); for (const u of g.U) { const h = prevHp.get(u.id); if (h != null && u.hp < h - 0.4) flash.set(u.id, wall); } acc -= 1; n++; }
-    if (acc > 1.5) acc = 1.5; if (n) scanEvents();
+    if (acc > 1.5) acc = 1.5; if (n) { scanEvents(); fullAuto(g); }
   }
   if (g && S.screen === 'play' && ts - lastUI > 700) { lastUI = ts; renderTop(); renderSide(); renderToasts(); if (S.tab && !document.querySelector('#pop input:focus') && !(ptrDownRange())) renderPop(); if (S.card || S.unit) renderCard(); checkPend(); }
   if (S.screen === 'play' && g && g.over && !$('#modal')) checkPend();
   draw(ts); requestAnimationFrame(loop);
+}
+function fullAuto(g) {
+  if (g.deleg !== 'full' || g.player == null) return; const p = g.player, c = g.cs[p];
+  if (g.pend) { const pd = g.pend; Sim.resolveEvent(g, 'a'); toast(pd.k === 'peace' ? '위임: 휴전 제안을 수락했다.' : '위임: 이벤트에 첫 번째 선택지를 골랐다.', ''); }
+  if (g.day % 30 === 0) { let bi = 0; for (let i = 1; i < 4; i++) if (c.tech[i] < c.tech[bi]) bi = i; if (c.tech[c.rsel] >= 5 || c.tech[bi] + 1 < c.tech[c.rsel]) Sim.researchSel(g, p, bi); }
+  if (g.day % 20 === 0 && g.W.some(w => w.A.includes(p) || w.D.includes(p)) && c.treasury > c.R0 * 10) { const r = Sim.recruit(g, p, 'inf', 1); if (r.ok) toast('위임: 보병 부대를 편성했다.', 'ok'); }
 }
 const ptrDownRange = () => document.querySelector('#pop input[type=range]:active');
 function scanEvents() {
