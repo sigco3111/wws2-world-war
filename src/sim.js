@@ -296,6 +296,18 @@ export function peace(G, w, how) { // 종전
   for (const u of G.U) if (u.ord && u.ord.tid != null && !G.W.some(ww => isHostile(G, u.o, G.terr[u.ord.tid], ww))) { if (u.ord.k === 'attack') { u.ord = { k: 'move', tid: u.h }; } }
   note(G, `${gwa(G.cs[w.atk].name)} ${G.cs[w.def].name}의 전쟁이 ${how || '휴전으로'} 끝났다.`, 'peace');
 }
+export const PSEP = { on: true }; // 참전국과의 개별 휴전: 주 교전국 전쟁은 계속(끄면 예전처럼 전쟁 전체 종료)
+export function peaceWith(G, w, me, foe) {
+  const lead = x => w.A[0] === x || w.D[0] === x;
+  if (!PSEP.on || (lead(me) && lead(foe))) { peace(G, w); return true; }
+  const out = lead(me) ? foe : me; // 빠지는 쪽: 참전국
+  const mySide = w.A.includes(out) ? w.A : w.D, other = mySide === w.A ? w.D : w.A;
+  w.A = w.A.filter(x => x !== out); w.D = w.D.filter(x => x !== out);
+  for (const y of other) { const k = out < y ? out + ',' + y : y + ',' + out; G.truce[k] = G.day + 540; }
+  for (const u of G.U) if (u.ord && u.ord.tid != null && u.ord.k === 'attack' && !G.W.some(ww => isHostile(G, u.o, G.terr[u.ord.tid], ww))) u.ord = { k: 'move', tid: u.h };
+  note(G, `${gwa(G.cs[out].name)} ${G.cs[other[0]].name}의 휴전이 성립했다. (${G.cs[w.atk].name} 전쟁은 계속)`, 'peace');
+  return false;
+}
 const isHostile = (G, a, b, w) => (w.A.includes(a) && w.D.includes(b)) || (w.A.includes(b) && w.D.includes(a));
 // 휴전 제안: 수락 여부
 export function ceasefireVerdict(G, w, me) {
