@@ -2,6 +2,7 @@
 import DATA from './data/countries.json';
 import LINKS from './data/links.json';
 import BORDERS from './data/borders.json';
+import GRIDJ from './data/grid.json';
 import { SCEN, BLOC_KO } from './scenarios.js';
 
 export const N = DATA.length;
@@ -468,16 +469,53 @@ export function step(G) {
   runEvents(G);
   checkEnd(G);
 }
-export const ROUTEMOVE = { on: true, borders: true, anchors: false, rng: true, gnd: true, spd: 1.3, thru: true, strict: true, seaSlow: 1, seaCost: 2.5 }; // 지상군 이동: 접경 경로(통과 가능한 영토)를 따라 이동 (on:false로 끄기)
-const passable = (G, o, ow) => ow === o || isAllied(G, o, ow) || (G.vas && (G.vas[ow] === o || G.vas[o] === ow));
+export const ROUTEMOVE = { on: true, borders: true, anchors: false, rng: true, gnd: true, spd: 1.3, thru: true, strict: true, grid: true, gridRescue: true, sea: true, seaSlow: 1, seaCost: 2.5 }; // 지상군 이동: 접경 경로(통과 가능한 영토)를 따라 이동 (on:false로 끄기)
+export const passable = (G, o, ow) => ow === o || isAllied(G, o, ow) || (G.vas && (G.vas[ow] === o || G.vas[o] === ow));
 const GPC = new WeakMap();
 export function groundPath(G, u, tid) { const ck = (G.deleg ? 'd' : 'm') + u.o + ':' + (u.cur != null ? u.cur : (u.at != null ? u.at : u.h)) + ':' + tid; let c = GPC.get(G); const per = G.day >> 3; if (!c || c.per !== per) { c = { per, m: new Map() }; GPC.set(G, c); } if (c.m.has(ck)) return c.m.get(ck); const r = groundPath0(G, u, tid); c.m.set(ck, r); return r; }
+
+// ---- 격자 경로 (ROUTEMOVE.grid): 지도를 5px 칸으로 나눠 육지/바다를 실제로 피해 길을 찾는다
+const GW = GRIDJ.w, GH = GRIDJ.h, GCS = GRIDJ.cs; const GRID = new Int16Array(GW * GH); { let p = 0; for (let i = 0; i < GRIDJ.rle.length; i += 2) { GRID.fill(GRIDJ.rle[i], p, p + GRIDJ.rle[i + 1]); p += GRIDJ.rle[i + 1]; } }
+const gcell = (x, y) => Math.min(GH - 1, Math.max(0, Math.floor(y / GCS))) * GW + Math.min(GW - 1, Math.max(0, Math.floor(x / GCS)));
+export const gridAt = (x, y) => GRID[gcell(x, y)];
+function gridAstar(sx, sy, gx, gy, ok, goalTest) { // ok(cellCountry)->bool. 8방향 A*. 반환: 칸 인덱스 배열 또는 null
+  const s = gcell(sx, sy), g = gcell(gx, gy); const N = GW * GH; const gs = new Float32Array(N).fill(1e9), pv = new Int32Array(N).fill(-1), cl = new Uint8Array(N);
+  const hp = [[0, s]]; gs[s] = 0; const hx = c => Math.hypot((c % GW) - (g % GW), ((c / GW) | 0) - ((g / GW) | 0));
+  const push = (e) => { hp.push(e); let i = hp.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (hp[p][0] <= hp[i][0]) break; [hp[p], hp[i]] = [hp[i], hp[p]]; i = p; } };
+  const pop = () => { const t = hp[0], l = hp.pop(); if (hp.length) { hp[0] = l; let i = 0; for (;;) { let a = 2 * i + 1, b = a + 1, m = i; if (a < hp.length && hp[a][0] < hp[m][0]) m = a; if (b < hp.length && hp[b][0] < hp[m][0]) m = b; if (m === i) break; [hp[m], hp[i]] = [hp[i], hp[m]]; i = m; } } return t; };
+  let end = -1, it = 0; const sxc = s % GW, syc = (s / GW) | 0;
+  while (hp.length && it++ < 60000) { const [, c] = pop(); if (cl[c]) continue; cl[c] = 1; if (c === g || (goalTest && c !== s && goalTest(c))) { end = c; break; }
+    const cx = c % GW, cy = (c / GW) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (nx < 0 || nx >= GW || ny < 0 || ny >= GH) continue; const n = ny * GW + nx; if (cl[n]) continue; const m = (n === g || (Math.abs(nx - sxc) < 4 && Math.abs(ny - syc) < 4)) ? 1 : ok(GRID[n], n); if (!m) continue; if (dx && dy && (!ok(GRID[cy * GW + nx], 0) || !ok(GRID[ny * GW + cx], 0))) continue; const ng = gs[c] + (dx && dy ? 1.414 : 1) * (m === true ? 1 : m); if (ng < gs[n]) { gs[n] = ng; pv[n] = c; push([ng + hx(n), n]); } } }
+  if (end < 0) return null; const out = []; for (let c = end; c !== -1; c = pv[c]) out.push(c); return out.reverse();
+}
+function gridWaypoints(cells, ok, sx, sy, ex, ey) { // 칸 경로를 직선 가능 구간으로 합쳐 꼭짓점만 남김
+  const pts = cells.map(c => [(c % GW) * GCS + GCS / 2, ((c / GW) | 0) * GCS + GCS / 2]); pts[0] = [sx, sy]; pts[pts.length - 1] = [ex, ey];
+  const clear = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / (GCS * 0.5)); for (let i = 1; i < n; i++) { const x = a[0] + (b[0] - a[0]) * i / n, y = a[1] + (b[1] - a[1]) * i / n; if (!ok(GRID[gcell(x, y)], 0)) return false; } return true; };
+  const res = [pts[0]]; let i = 0; while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !clear(pts[i], pts[j])) j--; res.push(pts[j]); i = j; } return res;
+}
+function gridGround(G, u, tid, start, strictOnly) {
+  const ex = DATA[tid].ax, ey = DATA[tid].ay; let cells = null, ok = null;
+  for (const pen of strictOnly ? [0] : [0, 7]) { // 1차: 통과 가능한 영토만. 2차: 국경이 이어진 곳(인접 규칙)을 위해 좁은 중립 땅을 비싼 비용으로 허용
+    ok = (c) => c >= 0 ? ((c === tid || passable(G, u.o, G.terr[c])) && G.cs[G.terr[c]].alive ? true : (pen ? pen : false)) : false;
+    cells = gridAstar(u.x, u.y, ex, ey, ok, (c) => GRID[c] === tid); if (cells) break; }
+  if (!cells) return null;
+  const okS = (c) => ok(c) === true; const lc = cells[cells.length - 1]; const pts = gridWaypoints(cells, okS, u.x, u.y, (lc % GW) * GCS + GCS / 2, ((lc / GW) | 0) * GCS + GCS / 2); pts.push([ex, ey]); if (pts.length < 2) return null;
+  const out = [{ t: start, x: u.x, y: u.y, sea: false }]; pts.slice(1).forEach((p, i) => { const c = GRID[gcell(p[0], p[1])]; out.push({ t: i === pts.length - 2 ? tid : (c >= 0 ? c : start), x: p[0], y: p[1], sea: false }); }); return out;
+}
+function seaPath(G, u, tid, rangePx) {
+  const ex = DATA[tid].ax, ey = DATA[tid].ay; const ok = (c) => c === -1; const tc = (c) => GRID[c] === tid;
+  const goalTest = (c) => { if (tc(c)) return true; const x = (c % GW) * GCS + GCS / 2, y = ((c / GW) | 0) * GCS + GCS / 2; return Math.hypot(x - ex, y - ey) <= rangePx * 0.85; };
+  const cells = gridAstar(u.x, u.y, ex, ey, (c) => c === -1 || c === tid, goalTest); if (!cells) return null;
+  const okw = (c) => c === -1 || c === tid; const last = cells[cells.length - 1]; const lx = (last % GW) * GCS + GCS / 2, ly = ((last / GW) | 0) * GCS + GCS / 2;
+  const pts = gridWaypoints(cells, okw, u.x, u.y, lx, ly); return pts.slice(1).map(p => ({ t: u.cur != null ? u.cur : u.h, x: p[0], y: p[1], sea: true }));
+}
 function groundPath0(G, u, tid) {
   const start = u.cur != null ? u.cur : (u.at != null ? u.at : u.h); if (start === tid) return [];
   const dist = new Map([[start, 0]]), prev = new Map(), done = new Set(); const q = [start];
   while (q.length) { let bi = 0; for (let k = 1; k < q.length; k++) if (dist.get(q[k]) < dist.get(q[bi])) bi = k; const a = q.splice(bi, 1)[0]; if (done.has(a)) continue; done.add(a); if (a === tid) break;
     for (const [list, sea] of [[NB[a], false], [SEA[a], true]]) for (const b of list) { if (b !== tid && !passable(G, u.o, G.terr[b])) continue; if (!G.cs[G.terr[b]].alive) continue; const c = dist.get(a) + Math.hypot(DATA[a].ax - DATA[b].ax, DATA[a].ay - DATA[b].ay) * (sea ? ROUTEMOVE.seaCost : 1) + 1; if (!dist.has(b) || c < dist.get(b)) { dist.set(b, c); prev.set(b, [a, sea]); q.push(b); } } }
-  if (!prev.has(tid)) return null; const hops = []; let c = tid; while (c !== start) { const [pv, sea] = prev.get(c); hops.unshift([pv, c, sea]); c = pv; }
+  if (!prev.has(tid)) return ROUTEMOVE.grid && ROUTEMOVE.gridRescue ? gridGround(G, u, tid, start, true) : null; if (ROUTEMOVE.grid) { const gp = gridGround(G, u, tid, start); if (gp) return gp; } const hops = []; let c = tid; while (c !== start) { const [pv, sea] = prev.get(c); hops.unshift([pv, c, sea]); c = pv; }
   const path = [];
   for (const [x, y, sea] of hops) { const k = (x < y ? x + ',' + y : y + ',' + x) + (sea ? 's' : ''); const b = ROUTEMOVE.borders && u.o === G.player && !G.deleg ? BORDERS[k] : null; // 직접 지휘 부대만 국경 통과점 경로(AI·위임은 영토 중심점 경유, 균형 보호)
     if (b) { const ex = x < y ? [b[0], b[1]] : [b[2], b[3]], en = x < y ? [b[2], b[3]] : [b[0], b[1]]; path.push({ t: x, x: ex[0], y: ex[1], sea: false }); path.push({ t: y, x: en[0], y: en[1], sea }); }
@@ -494,6 +532,10 @@ function moveUnits(G) {
       if (ROUTEMOVE.on && ROUTEMOVE.gnd && T.ground) {
         const key = u.ord.k + u.ord.tid; if (u.pk !== key) { const gp = groundPath(G, u, u.ord.tid); if (gp === null && u.ord.k === 'attack' && ROUTEMOVE.strict) { G._cx = (G._cx || 0) + 1; if (u.o === G.player) G._cp = (G._cp || 0) + 1; u.ord = null; u.arrived = false; u.pk = null; u.path = null; continue; } u.pk = key; u.path = (gp || []).slice(); }
         if (u.path && u.path.length > 1) { const wp = u.path[0]; tx = wp.x; ty = wp.y; wsea = wp.sea; const dd = Math.hypot(tx - u.x, ty - u.y); const sp0 = T.spd * ROUTEMOVE.spd * (wsea ? ROUTEMOVE.seaSlow : 1) * (1 + G.cs[u.o].tech[0] * 0.04) * (u.hp < 40 ? 0.6 : 1); if (dd <= sp0) { u.x = tx; u.y = ty; u.cur = wp.t; u.path.shift(); } else { u.x += (tx - u.x) / dd * sp0; u.y += (ty - u.y) / dd * sp0; } u.arrived = false; continue; }
+      } else if (ROUTEMOVE.on && ROUTEMOVE.sea && T.sea) { // 함대: 바다 칸으로만 이동
+        const dr0 = Math.hypot(tx - u.x, ty - u.y); if (u.ord.k === 'attack' && dr0 <= T.range * (ROUTEMOVE.rng ? 1 : 0.7)) { u.arrived = true; u.path = null; u.pk = null; continue; }
+        const key = u.ord.k + u.ord.tid; if (u.pk !== key) { const sp = seaPath(G, u, u.ord.tid, T.range); u.pk = key; u.path = sp; if (sp === null && u.ord.k === 'attack' && ROUTEMOVE.strict) { G._cx = (G._cx || 0) + 1; if (u.o === G.player) G._cp = (G._cp || 0) + 1; u.ord = null; u.arrived = false; u.pk = null; u.path = null; continue; } }
+        if (u.path && u.path.length) { const wp = u.path[0]; const dd = Math.hypot(wp.x - u.x, wp.y - u.y); const sp0 = T.spd * (1 + G.cs[u.o].tech[1] * 0.04) * (u.hp < 40 ? 0.6 : 1); if (dd <= sp0) { u.x = wp.x; u.y = wp.y; u.path.shift(); } else { u.x += (wp.x - u.x) / dd * sp0; u.y += (wp.y - u.y) / dd * sp0; } u.arrived = false; continue; }
       } else if (u.path) { u.path = null; u.pk = null; }
       if (u.ord.k === 'attack' && !T.ground) { // 원거리 부대는 사거리 내에 머물며 지원
         const d = Math.hypot(tx - u.x, ty - u.y); if (d <= T.range * (ROUTEMOVE.on && ROUTEMOVE.rng ? 1 : 0.7)) { u.arrived = true; continue; }
