@@ -169,3 +169,5 @@ input[type=search]{-webkit-user-select:text;user-select:text}
 @media(min-width:761px){#pop.wd{left:12px;transform:none;top:258px;bottom:44px;max-height:none;width:430px}}
 
 @media(max-width:760px){#top .kv.tg{display:flex!important}#top .kv.tg .l{display:inline}}
+
+.route{margin:6px 0;padding:6px 0;border-top:1px solid var(--line,#2a2c30);border-bottom:1px solid var(--line,#2a2c30);line-height:1.45}.route b{display:block;font-weight:500}

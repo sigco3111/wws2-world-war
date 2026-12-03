@@ -111,6 +111,26 @@ export function reachKind(G, from, to) { // from, to: 영토 id
 }
 // 한 나라(제국)의 영토가 해당 영토에 닿는지
 export function borderTerrs(G, o, tid) { const r = []; for (const t of NB[tid]) if (G.terr[t] === o) r.push([t, 'land']); for (const t of SEA[tid]) if (G.terr[t] === o) r.push([t, 'sea']); return r; }
+export const ROUTE = { on: true }; // 공략 경로 안내 UI (on:false로 끄기)
+export function routeInfo(G, me, o) { // 내 나라 -> 목표국 최단 경유 경로(접경: 육지/바다)
+  const adj = x => { const r = new Map(); for (let t = 0; t < N; t++) if (G.terr[t] === x) { for (const u of NB[t]) { const ow = G.terr[u]; if (ow !== x && !r.has(ow)) r.set(ow, 'land'); } for (const u of SEA[t]) { const ow = G.terr[u]; if (ow !== x && !r.has(ow)) r.set(ow, 'sea'); } } return r; };
+  const prev = new Map([[me, null]]); let q = [me];
+  while (q.length && !prev.has(o)) { const nq = []; for (const x of q) for (const [y, k] of adj(x)) if (!prev.has(y) && G.cs[y].alive) { prev.set(y, [x, k]); nq.push(y); } q = nq; }
+  if (!prev.has(o)) return null;
+  const path = []; let c = o; while (c !== me) { const [pv, k] = prev.get(c); path.unshift({ o: c, k }); c = pv; }
+  return path; // [{o,k}] 첫 원소가 내 접경국, 마지막이 목표
+}
+export function routeText(G, me, o) {
+  if (me == null || me === o) return null; const p = routeInfo(G, me, o); if (!p) return { direct: false, line: '경로 없음', why: '접경이 이어지지 않는다.' };
+  const nm = x => G.cs[x].name; const stOf = x => atWar(G, me, x) ? '교전' : isAllied(G, me, x) ? '동맹' : (G.vas && G.vas[x] === me) ? '속국' : '중립';
+  if (p.length === 1) return { direct: true, line: `직접 접경(${p[0].k === 'land' ? '육지' : '바다'})`, why: p[0].k === 'land' ? '지상군으로 바로 공격 가능.' : '해군·상륙으로 공격 가능.' };
+  const mids = p.slice(0, -1); const first = mids[0];
+  const line = [nm(me), ...p.map(x => nm(x.o))].join(' → ');
+  let why = `접경하지 않음. 지상군은 ${nm(first.o)}(${stOf(first.o)})을 거쳐야 한다.`;
+  const st = stOf(first.o); why += st === '동맹' || st === '속국' ? ' 통행 가능.' : st === '교전' ? ' 이미 교전 중이라 공격해 돌파할 수 있다.' : ' 선전포고하거나 동맹을 맺어야 통과한다.';
+  why += ' 함대·항공·미사일은 사거리 안이면 직접 공격 가능.';
+  return { direct: false, line, why, hops: p.length };
+}
 export function canReach(G, u, tid) {
   const T = TYPES[u.t]; const ux = u.x, uy = u.y; const ta = DATA[tid];
   const d = Math.hypot(ta.ax - ux, ta.ay - uy);
@@ -326,7 +346,7 @@ export function order(G, u, k, tid) {
   }
   const o = G.terr[tid]; if (o === u.o) { u.ord = { k: 'move', tid }; return null; }
   if (!atWar(G, u.o, o)) return `${gwa(G.cs[o].name)} 교전 중이 아니다. 먼저 선전포고가 필요하다.`;
-  if (!canReach(G, u, tid)) return TYPES[u.t].ground ? '지상군은 맞닿은 영토나 바다 건너 인접 영토만 공격할 수 있다.' : '사거리 밖이다.';
+  if (!canReach(G, u, tid)) { const rt = ROUTE.on && TYPES[u.t].ground ? routeText(G, u.o, o) : null; return TYPES[u.t].ground ? '지상군은 맞닿은 영토나 바다 건너 인접 영토만 공격할 수 있다.' + (rt && !rt.direct ? ` 경로: ${rt.line}` : '') : '사거리 밖이다.'; }
   u.ord = { k: 'attack', tid }; return null;
 }
 export function recruit(G, o, t, sz) {
