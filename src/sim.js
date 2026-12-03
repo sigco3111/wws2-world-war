@@ -18,7 +18,18 @@ export const TYPES = {
 export const STANCE = { peace: { ko: '평화', aggr: 0, th: 1e9, mil: [0.8, 1.3], nuke: 0 }, bal: { ko: '균형', aggr: 0.3, th: 1.8, mil: [1, 1], nuke: 1 }, war: { ko: '호전', aggr: 0.7, th: 1.2, mil: [1.4, 1.4], nuke: 2 }, total: { ko: '총력전', aggr: 1.2, th: 0.9, mil: [1.8, 1.8], nuke: 6 } };
 export const DIFF_MUL = [0.7, 1, 1.15, 1.3];
 export const stOf = G => STANCE[G.stance] || STANCE.bal;
-export const TECH = [['land', '육군'], ['sea', '해군'], ['air', '공군'], ['eco', '경제']];
+export const TECH = [['land', '육군'], ['sea', '해군'], ['air', '공군'], ['eco', '경제'], ['wpn', '무기']];
+export const MATCH = { on: true, k: 0.7 }; // 병종 상성 + 무기 연구 (on:false로 끄기)
+// M[공격 병종][방어 병종]: 양수면 공격 병종이 유리
+export const MX = { armor: { inf: 0.3, art: 0.3, sf: 0.15, armor: 0 }, inf: { armor: 0.25, art: 0.1, sf: 0 }, sf: { armor: 0.2, art: 0.3, air: 0.1 }, art: { inf: 0.3, armor: 0.1, sf: 0.15 }, air: { armor: 0.3, art: 0.3, naval: 0.2, inf: 0.1 }, naval: { air: 0.05, art: 0.15, inf: 0.1 }, missile: { naval: 0.3, art: 0.3, armor: 0.15, air: 0.15 } };
+const mxv = (a, d) => (MX[a] && MX[a][d]) || 0;
+export function matchup(G, atk, dfn, aO, dO) { // 병종 구성별 상성: 양수 = 공격측 유리
+  const sum = l => l.reduce((s, x) => s + x.p, 0) || 1; const sa = sum(atk), sd = sum(dfn); let adv = 0;
+  for (const a of atk) for (const d of dfn) { const m = mxv(a.t, d.t) - mxv(d.t, a.t); adv += (a.p / sa) * (d.p / sd) * m; }
+  const la = (G.cs[aO].tech[4] || 0), ld = (G.cs[dO].tech[4] || 0);
+  const f = adv >= 0 ? (1 + 0.2 * la) / (1 + 0.2 * ld) : (1 + 0.2 * ld) / (1 + 0.2 * la);
+  return Math.max(-0.4, Math.min(0.5, adv * f)) * MATCH.k;
+}
 const LANDLOCKED = new Set('AF AD AM AT AZ BY BT BO BW BF BI CF TD CZ SZ ET HU XK LA LS LI LU MW ML MD MN NP MK NE PY RW SM RS SK SS CH TJ TM UG UZ VA ZM ZW KZ KG'.split(' '));
 export const BY_I2 = {}; DATA.forEach((c, i) => { if (!(c.i2 in BY_I2)) BY_I2[c.i2] = i; });
 export const NB = LINKS.nb, SEA = LINKS.sea;
@@ -47,7 +58,7 @@ export function newGame(opt) {
     const gdp = c.gdp * gm * ((sc.gdpC && sc.gdpC[c.i2]) || 1); const mil = c.mil * (sc.milBase ?? 1) * m * (sc.gdpMult && gm < 1 ? 1 : 1);
     const tax = 0.2; const R0 = gdp / 12 * tax;
     const bm = Math.max(0.02, Math.min(0.7, mil / Math.max(1, gdp * tax)));
-    const cs = { id: i, alive: playable(i), pop: Math.round(c.pop * (sc.popMult || 1)), gdp, treasury: Math.round(R0 * 3), pts: 0, target: 0, stab: 62 + Math.round(rnd(G) * 16), tax, bud: { mil: round2(bm), rd: 0.05, soc: round2(1 - bm - 0.05) }, tech: [sc.tech || 0, sc.tech || 0, sc.tech || 0, sc.tech || 0], rp: [0, 0, 0, 0], rsel: 0, R0, aggr: 0.15 + rnd(G) * 0.6, bloc: null, inv: 0.1, rate: 0.06, infl: 0.02, ig: 0, debt: 0, al: [], nap: [], trade: [], nuc: sc.nukes ? c.nuc : 0, fat: 0, tpts: 0, ally0: [], cap: i, name: c.ko, big: 0 };
+    const cs = { id: i, alive: playable(i), pop: Math.round(c.pop * (sc.popMult || 1)), gdp, treasury: Math.round(R0 * 3), pts: 0, target: 0, stab: 62 + Math.round(rnd(G) * 16), tax, bud: { mil: round2(bm), rd: 0.05, soc: round2(1 - bm - 0.05) }, tech: [sc.tech || 0, sc.tech || 0, sc.tech || 0, sc.tech || 0, 0], rp: [0, 0, 0, 0, 0], rsel: 0, R0, aggr: 0.15 + rnd(G) * 0.6, bloc: null, inv: 0.1, rate: 0.06, infl: 0.02, ig: 0, debt: 0, al: [], nap: [], trade: [], nuc: sc.nukes ? c.nuc : 0, fat: 0, tpts: 0, ally0: [], cap: i, name: c.ko, big: 0 };
     if (!cs.alive) cs.pop = 0;
     G.cs.push(cs); G.terr.push(i);
   }
@@ -458,15 +469,15 @@ function fronts(G) {
     const tid = f.tid, def = G.terr[tid]; const ta = DATA[tid];
     if (sideOf(w, def) == null) { G.F.splice(G.F.indexOf(f), 1); continue; }
     const dSide = sideOf(w, def), aSide = dSide === 'A' ? 'D' : 'A';
-    let A = 0, D = 0, aAir = 0, dAir = 0; const atk = [], dfn = [];
+    let A = 0, D = 0, aAir = 0, dAir = 0; const atk = [], dfn = [], atkL = [], dfnL = [];
     for (const u of G.U) {
       const T = TYPES[u.t], sd = sideOf(w, u.o); if (!sd) continue; const eff = u.sz * u.hp / 100 * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.08 + (G.cs[u.o].ind || 0)) * (G.player != null && u.o !== G.player ? DIFF_MUL[G.diff] || 1 : 1);
-      if (sd === aSide) { if (u.ord && u.ord.k === 'attack' && u.ord.tid === tid && (u.arrived || !T.ground)) { const p = eff * T.att * (u.t === 'sf' ? 1 : 1); A += p; atk.push(u); if (u.t === 'air') aAir += eff; } }
-      else { const d = Math.hypot(u.x - ta.ax, u.y - ta.ay); if (d < 30) { const p = eff * T.def; D += p; dfn.push(u); if (u.t === 'air') dAir += eff; } else if (!u.ord && TYPES[u.t].ground && d < 260 && G.terr[u.h] === def) { const p = eff * T.def * 0.25 * (1 / (1 + d / 90)); D += p; dfn.push(u); } else if (T.range && d < T.range && !T.sea) { D += eff * T.att * 0.3; if (u.t === 'air') dAir += eff * 0.4; } }
+      if (sd === aSide) { if (u.ord && u.ord.k === 'attack' && u.ord.tid === tid && (u.arrived || !T.ground)) { const p = eff * T.att * (u.t === 'sf' ? 1 : 1); A += p; atk.push(u); atkL.push({ t: u.t, p, o: u.o }); if (u.t === 'air') aAir += eff; } }
+      else { const d = Math.hypot(u.x - ta.ax, u.y - ta.ay); if (d < 30) { const p = eff * T.def; D += p; dfn.push(u); dfnL.push({ t: u.t, p }); if (u.t === 'air') dAir += eff; } else if (!u.ord && TYPES[u.t].ground && d < 260 && G.terr[u.h] === def) { const p = eff * T.def * 0.25 * (1 / (1 + d / 90)); D += p; dfn.push(u); dfnL.push({ t: u.t, p }); } else if (T.range && d < T.range && !T.sea) { D += eff * T.att * 0.3; dfnL.push({ t: u.t, p: eff * T.att * 0.3 }); if (u.t === 'air') dAir += eff * 0.4; } }
     }
     // 수비대·지형·요새
-    const gar = 0.9 + 1.8 * Math.sqrt(DATA[tid].pop / 1e6) * (0.5 + G.cs[def].stab / 200); D += gar + power(G, def) * 0.22 * (G.player != null && def !== G.player ? DIFF_MUL[G.diff] || 1 : 1); const fort = 1.25 + (G.cs[def].tech[0]) * 0.03;
-    const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort;
+    const gar = 0.9 + 1.8 * Math.sqrt(DATA[tid].pop / 1e6) * (0.5 + G.cs[def].stab / 200); dfnL.push({ t: 'inf', p: gar }); D += gar + power(G, def) * 0.22 * (G.player != null && def !== G.player ? DIFF_MUL[G.diff] || 1 : 1); const fort = 1.25 + (G.cs[def].tech[0]) * 0.03;
+    const air = 1 + 0.35 * (aAir - dAir) / (aAir + dAir + 6); A *= air; D *= fort; f.m = 0; if (MATCH.on && atkL.length) { const m = matchup(G, atkL, dfnL, atkL[0].o, def); f.m = m; A *= 1 + m; D *= 1 - m; }
     f.A = A; f.D = D;
     if (A <= 0) { f.prog = Math.max(0, f.prog - 0.03); if (f.prog <= 0 && !G.U.some(u => u.ord && u.ord.tid === tid && u.ord.k === 'attack')) G.F.splice(G.F.indexOf(f), 1); continue; }
     const r = A / (A + D); const sup = 1;
@@ -571,7 +582,7 @@ function monthly(G) {
     const b = cs.bud; const milF = R * b.mil, rdF = R * b.rd, soc = R * b.soc;
     cs.treasury += soc * 0.4 + (cs.treasury < 0 ? 0 : 0); cs.R = R;
     // 연구
-    cs.rp[cs.rsel] += rdF; const cost = cs.R0 * 1.2 * (cs.tech[cs.rsel] + 1) * 1.5; if (cs.tech[cs.rsel] < 5 && cs.rp[cs.rsel] >= cost) { cs.rp[cs.rsel] -= cost; cs.tech[cs.rsel]++; if (isP) note(G, `연구 완료: ${TECH[cs.rsel][1]} ${cs.tech[cs.rsel]}단계`, 'tech'); if (!isP) cs.rsel = (cs.rsel + 1) % 4; }
+    if (cs.tech.length < 5) { cs.tech[4] = 0; cs.rp[4] = 0; } cs.rp[cs.rsel] += rdF; const cost = cs.R0 * 1.2 * (cs.tech[cs.rsel] + 1) * 1.5; if (cs.tech[cs.rsel] < 5 && cs.rp[cs.rsel] >= cost) { cs.rp[cs.rsel] -= cost; cs.tech[cs.rsel]++; if (isP) note(G, `연구 완료: ${TECH[cs.rsel][1]} ${cs.tech[cs.rsel]}단계`, 'tech'); if (!isP) cs.rsel = (cs.rsel + 1) % 5; }
     // 군비 → 전력 목표
     cs.target = Math.max(0.5, milF * PTS_PER_M * 12 / 12 * 1); cs.target = milF * 12 * PTS_PER_M * (1 + cs.tech[0] * 0.02);
     const ratio = Math.max(0.92, Math.min(1.06, cs.target / Math.max(0.1, cs.pts)));
