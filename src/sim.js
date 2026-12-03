@@ -238,6 +238,14 @@ export function protect(G, a, b) {
   note(G, `${iga(G.cs[b].name)} ${G.cs[a].name}의 보호령이 되었다.`, 'dipl'); return { ok: true, msg: `${G.cs[b].name}을 보호령으로 편입했다.` };
 }
 export const PERS = { agg: { ko: '침략형', war: 1.6, dip: 0.7 }, def: { ko: '방어형', war: 0.4, dip: 1.3 }, mer: { ko: '상인형', war: 0.7, dip: 2 } }; // 나라 성향: 선전포고 배율, 외교 활발도
+export const AIGOAL = { on: true, expandWar: 1.5, econWar: 0.55, secureWar: 0.35, econTrade: 2.5, secureAlly: 2 }; // AI 국가 목표: 팽창/경제/안보/블록 (on:false로 끄기)
+const RKC = new WeakMap();
+export const GOALS = { expand: '영토 팽창', econ: '경제 성장·무역', secure: '안보·동맹 확보', bloc: '진영 결속' };
+export function goalOf(G, i) {
+  const cs = G.cs[i]; if (i === G.player) return null; if (cs.goalY === Math.floor(G.day / 365)) return cs.goal;
+  cs.goalY = Math.floor(G.day / 365); let rkc = RKC.get(G); if (!rkc || rkc.y !== cs.goalY) { rkc = { y: cs.goalY, m: new Map(ranking(G).map((r, k) => [r[0], k])) }; RKC.set(G, rkc); } const rk = rkc.m.get(i) ?? 999;
+  cs.goal = cs.aggr > 0.5 && rk < 25 ? 'expand' : cs.aggr < 0.28 ? 'secure' : cs.bloc && rk < 40 ? 'bloc' : (rk > 20 && cs.aggr <= 0.5) ? 'econ' : (cs.aggr > 0.28 ? 'expand' : 'secure'); return cs.goal;
+}
 export const persOf = (G, i) => { const a = G.cs[i].aggr; const k = a > 0.5 ? 'agg' : a < 0.28 ? 'def' : 'mer'; return PERS[k]; };
 
 export const EVO = { on: true, minRk0: 50, rank: [110, 70, 35, 15], ko: ['개발도상', '산업화', '신흥국', '지역 강국', '강대국'], rd: 0.2, indFloor: 0.1, nukeAt: 2, nukes: [0, 0, 1, 2, 3], deter: 0.35 }; // 약소국→강대국 진화 단계 (on:false로 끄기)
@@ -625,12 +633,12 @@ function monthly(G) {
     // 평화 제안
     for (const w of warsOf(G, i).slice()) { if (!G.W.includes(w)) continue; if (w.A[0] !== i && w.D[0] !== i) continue; const myp = (w.A.includes(i) ? w.A : w.D).reduce((s, x) => s + power(G, x), 0), th = (w.A.includes(i) ? w.D : w.A).reduce((s, x) => s + power(G, x), 0); const dur = G.day - w.start; if (!(autoP && G.stance === 'total') && peaceWant(G, w, i, myp, th, dur, cs)) { const pl = [...w.A, ...w.D].includes(G.player); if (!pl || true) { const other = w.A.includes(i) ? w.D[0] : w.A[0]; if (other === G.player) { if (!G.pend) { w.offerDay = G.day; G.pend = { k: 'peace', wid: w.id, from: i, day: G.day }; note(G, `${iga(cs.name)} 휴전을 제안했다.`, 'dipl'); } } else { const sc2 = ceasefireVerdict(G, w, other); if (sc2 > 0.3 || w.ex > 0.4) peace(G, w); } } } }
     // 동맹/조약
-    if (rnd(G) < (autoP && G.stance === 'peace' ? 0.09 : 0.03 * persOf(G, i).dip)) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
+    if (rnd(G) < (autoP && G.stance === 'peace' ? 0.09 : 0.03 * persOf(G, i).dip * (AIGOAL.on && !autoP && goalOf(G, i) === 'secure' ? AIGOAL.secureAlly : 1))) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.al.includes(x) && x !== G.player && rel(G, i, x) > 22); if (cand.length) { const x = cand[(rnd(G) * cand.length) | 0]; if (acceptScore(G, 'alliance', i, x) > 0.3 && acceptScore(G, 'alliance', x, i) > 0.3) propose(G, 'alliance', i, x); } }
     if (autoP && rnd(G) < 0.05 * ({ peace: 3, bal: 1, war: 0.3, total: 0 }[G.stance || 'bal'])) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && x !== i && !atWar(G, i, x) && rel(G, i, x) < 40); if (cand.length) { const x = cand.sort((p, q) => rel(G, i, p) - rel(G, i, q))[0]; for (const k of ['summit', 'culture', 'envoy']) { if (cs.treasury > cs.R0 * 4 && improve(G, i, x, k).ok) break; } } }
     if (autoP) aiTarget(G, i);
-    if (rnd(G) < 0.04) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.trade.includes(x) && x !== G.player && rel(G, i, x) > 5 && !atWar(G, i, x)); if (cand.length) propose(G, 'trade', i, cand[(rnd(G) * cand.length) | 0]); }
+    if (rnd(G) < 0.04 * (AIGOAL.on && goalOf(G, i) === 'econ' ? AIGOAL.econTrade : 1)) { const cand = NB[i].concat(SEA[i]).filter(x => G.cs[x].alive && !cs.trade.includes(x) && x !== G.player && rel(G, i, x) > 5 && !atWar(G, i, x)); if (cand.length) propose(G, 'trade', i, cand[(rnd(G) * cand.length) | 0]); }
     // 선전포고
-    if (G.W.length < capW && !warsOf(G, i).length && !autoP && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1) * DYN.warMul * persOf(G, i).war) {
+    if (G.W.length < capW && !warsOf(G, i).length && !autoP && cs.stab > 35 && rnd(G) < cs.aggr * 0.03 * am * (sc.tension || 1) * DYN.warMul * persOf(G, i).war * (AIGOAL.on && !autoP ? ({ expand: AIGOAL.expandWar, econ: AIGOAL.econWar, secure: AIGOAL.secureWar }[goalOf(G, i)] || 1) : 1)) {
       const my = power(G, i); const cand = [];
       for (const t of NB[i].concat(SEA[i])) { const o = G.terr[t]; if (o === i || !G.cs[o].alive || canDeclare(G, i, o)) continue; if (napActive(G, i, o)) continue; const th = (power(G, o) + 0.5) / (EVO.on && G.cs[o].evoNuc ? EVO.deter : 1); const rr = rel(G, i, o); let sc3 = (autoP ? timing(G, i, o).ratio * 0.3 : my / th) + (-rr / 100) * 0.8 + (G.cs[i].bloc && G.cs[o].bloc && G.cs[i].bloc !== G.cs[o].bloc ? 0.5 : 0); if (autoP ? (cs.stab > (G.stance === 'total' ? 20 : 55) && timing(G, i, o).ratio >= ({ bal: 3.2, war: 2.8, total: 2.4 }[G.stance || 'bal'] || 99)) : (my / th > 1.2 || (rr < -40 && my / th > 0.8))) cand.push([o, sc3]); }
       if (cand.length) { cand.sort((a, b) => b[1] - a[1]); declareWar(G, i, cand[0][0]); }
@@ -717,3 +725,5 @@ export const goalRank = G => G.challenge ? ((G.rank0 || 99) <= 4 ? (G.diff === 2
 export const goalText = G => G.long ? `장기 모드: 영향권(본국+보호령) GDP 세계 1위 달성 (현재 ${econRank(G, G.player)}위, 최대 80년)` : G.challenge && !CHALLENGE.useRank ? `기간 안에 영향권(영토+보호령) 세계 ${(goalArea(G) * 100).toFixed(2)}% 이상${CHALLENGE.useWorld || CHALLENGE.flat ? '' : ` (시작의 ${CHALLENGE.k[G.diff] ?? 2}배)`}` : `기간 안에 영토 ${Math.round(goalArea(G) * 100)}% 이상, 또는 종료 시 세계 순위 ${goalRank(G)}위 이내 (시작 ${G.rank0 || '?'}위${G.diff === 0 && !G.challenge ? ', 입문 완화' : ''})`;
 export function ranking(G) { const r = []; for (let i = 0; i < N; i++) if (G.cs[i].alive) r.push([i, score(G, i)]); r.sort((a, b) => b[1] - a[1]); return r; }
 export { DATA, TOTAL_KM2, SCEN, BLOC_KO, LANDLOCKED, PTS_PER_M };
+
+export function migrate(G) { for (const c of G.cs) { if (c.tech && c.tech.length < 5) c.tech[4] = 0; if (c.rp && c.rp.length < 5) c.rp[4] = 0; } return G; }
