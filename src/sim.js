@@ -302,7 +302,7 @@ export function declareWar(G, a, d, silent) { // a, d: 나라(소유자) id
   if (brk) { A.nap = A.nap.filter(n => n.id !== d); D.nap = D.nap.filter(n => n.id !== a); for (let i = 0; i < N; i++) if (G.cs[i].alive && i !== a) addRel(G, a, i, -6); A.stab -= 6; }
   const w = { id: G.wid++, A: [a], D: [d], start: G.day, atk: a, def: d, ex: 0, init: [] };
   // 동맹 참전
-  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && !(PEACEK.on && inTruce(G, x, a)) && rnd(G) < (neutral(G, a, x) ? 0.2 : 0.6) && !atWar(G, x, a)) { w.D.push(x); }
+  for (const x of D.al) if (G.cs[x].alive && x !== a && !isAllied(G, a, x) && !(PEACEK.on && inTruce(G, x, a)) && rnd(G) < (ALLYDEF.on ? (neutral(G, a, x) ? 0.35 : 0.85) : (neutral(G, a, x) ? 0.2 : 0.6)) && !atWar(G, x, a)) { w.D.push(x); if (ALLYDEF.on && x !== d) note(G, `${iga(G.cs[x].name)} 동맹 방위 조약에 따라 ${G.cs[d].name} 편에 참전했다.`, 'war'); }
   for (const x of A.al) if (G.cs[x].alive && x !== d && !w.D.includes(x) && !isAllied(G, d, x) && !(PEACEK.on && inTruce(G, x, d)) && rnd(G) < (silent ? 0.9 : 0.18) && rel(G, x, d) < 15 && !atWar(G, x, d)) { w.A.push(x); }
   G.W.push(w); G.stats.wars++;
   for (const x of w.D) for (const y of w.A) addRel(G, x, y, -25);
@@ -538,7 +538,17 @@ function aiMilitary(G) {
 }
 
 // ---------- 월간 ----------
+export const ALLYDEF = { on: true, p: 0.18, max: 6 }; // 동맹 방위: 방어국이 밀리면 동맹이 뒤늦게 참전 (on:false로 끄기)
+function allyAid(G) {
+  if (!ALLYDEF.on) return;
+  for (const w of G.W) {
+    if (w.A.length + w.D.length >= ALLYDEF.max + 2) continue; const d = w.D[0]; if (d == null || !G.cs[d].alive) continue;
+    const pa = w.A.reduce((s, x) => s + power(G, x), 0), pd = w.D.reduce((s, x) => s + power(G, x), 0); if (pd > pa * 0.9 || G.day - w.start < 30) continue;
+    for (const x of G.cs[d].al) { if (!G.cs[x].alive || w.D.includes(x) || w.A.includes(x) || isAllied(G, w.A[0], x) || inTruce(G, x, w.A[0]) || atWar(G, x, w.A[0])) continue; if (x === G.player && !G.deleg) continue; if (rnd(G) < ALLYDEF.p) { w.D.push(x); for (const y of w.A) addRel(G, x, y, -20); note(G, `${iga(G.cs[x].name)} 밀리는 동맹 ${G.cs[d].name}을 구원하러 참전했다.`, 'war'); break; } }
+  }
+}
 function monthly(G) {
+  allyAid(G);
   secession(G); vassalCheck(G); if (G.player != null && G.deleg === 'auto' && G.stance !== 'peace' && (G.stance === 'total' || G.stance === 'war' || G.stance === 'bal')) autoProtect(G, G.player);
   for (const k in G.rel) { G.rel[k] = Math.round(G.rel[k] * 0.98 * 10) / 10; if (Math.abs(G.rel[k]) < 0.5) delete G.rel[k]; }
   if (CONTAIN.on) { let top = -1, ts = 0; for (let i = 0; i < N; i++) if (G.cs[i].alive) { const f = influence(G, i); if (f > ts) { ts = f; top = i; } } if (top >= 0 && ts > CONTAIN.at) { const sev = Math.min(3, (ts - CONTAIN.at) / 0.1 + 1); for (let i = 0; i < N; i++) { if (i === top || !G.cs[i].alive || isAllied(G, i, top) || (G.vas && G.vas[i] === top)) continue; addRel(G, i, top, -1.5 * sev); } if (G.day % 90 === 0 && !G.contNote) { G.contNote = 1; note(G, `${G.cs[top].name}의 영향권이 ${Math.round(ts * 100)}%에 이르자 세계가 견제에 나섰다.`, 'dipl'); } if (ts <= CONTAIN.at + 0.02) G.contNote = 0; } }
