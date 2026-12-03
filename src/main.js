@@ -130,7 +130,7 @@ function tip(i) {
   ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x + 8, y + 11.5);
 }
 function drawUnits() {
-  const g = G(), p = mine(), k = cam.k, px = 1 / k, zoomed = k > fitK * 5, sz = S.mobile ? 26 : 22;
+  const g = G(), p = mine(), k = cam.k, zoomed = k > fitK * 5, sz = S.mobile ? 26 : 22;
   // 공격 명령선
   ctx.save(); ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw / 2 - cam.x * k), dpr * (ch / 2 - cam.y * k)); ctx.lineWidth = 1 / k; ctx.setLineDash([3 / k, 4 / k]);
   for (const u of g.U) { if (!u.ord || u.ord.k !== 'attack') continue; const st = statusOf(u.o); if (st !== 'own' && st !== 'hostile' && S.unit !== u.id) continue; const [x, y] = unitPos(u); ctx.strokeStyle = st === 'own' ? 'rgba(127,176,208,' + (S.unit === u.id ? '.95' : '.55') + ')' : 'rgba(217,138,124,.55)'; ctx.lineWidth = (S.unit === u.id ? 2.2 : 1.2) * px; ctx.beginPath(); ctx.moveTo(x, y); for (const w of (u.path || [])) ctx.lineTo(w.x, w.y); ctx.lineTo(DATA[u.ord.tid].ax, DATA[u.ord.tid].ay); ctx.stroke(); }
