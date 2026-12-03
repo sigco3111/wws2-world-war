@@ -503,7 +503,7 @@ function gridGround(G, u, tid, start, strictOnly) {
   const okS = (c) => ok(c) === true; const lc = cells[cells.length - 1]; const pts = gridWaypoints(cells, okS, u.x, u.y, (lc % GW) * GCS + GCS / 2, ((lc / GW) | 0) * GCS + GCS / 2); pts.push([ex, ey]); if (pts.length < 2) return null;
   const out = [{ t: start, x: u.x, y: u.y, sea: false }]; pts.slice(1).forEach((p, i) => { const c = GRID[gcell(p[0], p[1])]; out.push({ t: i === pts.length - 2 ? tid : (c >= 0 ? c : start), x: p[0], y: p[1], sea: false }); }); return out;
 }
-function seaPath(G, u, tid, rangePx) {
+export function seaPath(G, u, tid, rangePx) {
   const ex = DATA[tid].ax, ey = DATA[tid].ay; const ok = (c) => c === -1; const tc = (c) => GRID[c] === tid;
   const goalTest = (c) => { if (tc(c)) return true; const x = (c % GW) * GCS + GCS / 2, y = ((c / GW) | 0) * GCS + GCS / 2; return Math.hypot(x - ex, y - ey) <= rangePx * 0.85; };
   const cells = gridAstar(u.x, u.y, ex, ey, (c) => c === -1 || c === tid, goalTest); if (!cells) return null;
