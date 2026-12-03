@@ -1,6 +1,7 @@
 // WWS2 시뮬레이션 코어 (DOM 없음, JSON 직렬화 가능)
 import DATA from './data/countries.json';
 import LINKS from './data/links.json';
+import BORDERS from './data/borders.json';
 import { SCEN, BLOC_KO } from './scenarios.js';
 
 export const N = DATA.length;
@@ -467,16 +468,21 @@ export function step(G) {
   runEvents(G);
   checkEnd(G);
 }
-export const ROUTEMOVE = { on: true, thru: true, seaSlow: 1, seaCost: 2.5 }; // 지상군 이동: 접경 경로(통과 가능한 영토)를 따라 이동 (on:false로 끄기)
+export const ROUTEMOVE = { on: true, borders: true, anchors: false, rng: true, gnd: true, spd: 1.3, thru: true, strict: true, seaSlow: 1, seaCost: 2.5 }; // 지상군 이동: 접경 경로(통과 가능한 영토)를 따라 이동 (on:false로 끄기)
 const passable = (G, o, ow) => ow === o || isAllied(G, o, ow) || (G.vas && (G.vas[ow] === o || G.vas[o] === ow));
 const GPC = new WeakMap();
-export function groundPath(G, u, tid) { const ck = u.o + ':' + (u.cur != null ? u.cur : (u.at != null ? u.at : u.h)) + ':' + tid; let c = GPC.get(G); const per = G.day >> 3; if (!c || c.per !== per) { c = { per, m: new Map() }; GPC.set(G, c); } if (c.m.has(ck)) return c.m.get(ck); const r = groundPath0(G, u, tid); c.m.set(ck, r); return r; }
+export function groundPath(G, u, tid) { const ck = (G.deleg ? 'd' : 'm') + u.o + ':' + (u.cur != null ? u.cur : (u.at != null ? u.at : u.h)) + ':' + tid; let c = GPC.get(G); const per = G.day >> 3; if (!c || c.per !== per) { c = { per, m: new Map() }; GPC.set(G, c); } if (c.m.has(ck)) return c.m.get(ck); const r = groundPath0(G, u, tid); c.m.set(ck, r); return r; }
 function groundPath0(G, u, tid) {
   const start = u.cur != null ? u.cur : (u.at != null ? u.at : u.h); if (start === tid) return [];
   const dist = new Map([[start, 0]]), prev = new Map(), done = new Set(); const q = [start];
   while (q.length) { let bi = 0; for (let k = 1; k < q.length; k++) if (dist.get(q[k]) < dist.get(q[bi])) bi = k; const a = q.splice(bi, 1)[0]; if (done.has(a)) continue; done.add(a); if (a === tid) break;
     for (const [list, sea] of [[NB[a], false], [SEA[a], true]]) for (const b of list) { if (b !== tid && !passable(G, u.o, G.terr[b])) continue; if (!G.cs[G.terr[b]].alive) continue; const c = dist.get(a) + Math.hypot(DATA[a].ax - DATA[b].ax, DATA[a].ay - DATA[b].ay) * (sea ? ROUTEMOVE.seaCost : 1) + 1; if (!dist.has(b) || c < dist.get(b)) { dist.set(b, c); prev.set(b, [a, sea]); q.push(b); } } }
-  if (!prev.has(tid)) return null; const path = []; let c = tid; while (c !== start) { const [pv, sea] = prev.get(c); path.unshift({ t: c, x: DATA[c].ax, y: DATA[c].ay, sea }); c = pv; } return path.length > 1 ? path : [];
+  if (!prev.has(tid)) return null; const hops = []; let c = tid; while (c !== start) { const [pv, sea] = prev.get(c); hops.unshift([pv, c, sea]); c = pv; }
+  const path = [];
+  for (const [x, y, sea] of hops) { const k = (x < y ? x + ',' + y : y + ',' + x) + (sea ? 's' : ''); const b = ROUTEMOVE.borders && u.o === G.player && !G.deleg ? BORDERS[k] : null; // 직접 지휘 부대만 국경 통과점 경로(AI·위임은 영토 중심점 경유, 균형 보호)
+    if (b) { const ex = x < y ? [b[0], b[1]] : [b[2], b[3]], en = x < y ? [b[2], b[3]] : [b[0], b[1]]; path.push({ t: x, x: ex[0], y: ex[1], sea: false }); path.push({ t: y, x: en[0], y: en[1], sea }); }
+    if (y !== tid && (!b || ROUTEMOVE.anchors)) path.push({ t: y, x: DATA[y].ax, y: DATA[y].ay, sea: false }); }
+  path.push({ t: tid, x: DATA[tid].ax, y: DATA[tid].ay, sea: false }); return path.length > 1 ? path : [];
 }
 function moveUnits(G) {
   for (const u of G.U) {
@@ -485,14 +491,14 @@ function moveUnits(G) {
       if (RETREAT.on && u.ord.k === 'attack' && u.hp < RETREAT.hp && u.o === G.player && G.deleg !== 'auto') { u.ord = null; u.arrived = false; note(G, `${unitName(u)}이(가) 손실이 커서 후퇴한다. (체력 ${Math.round(u.hp)}%)`, 'sys'); continue; } // 파괴되기 전 자동 후퇴
       const ta = DATA[u.ord.tid]; let tx = ta.ax, ty = ta.ay; if (u.ord.k === 'move' && u.ord.tid === u.h) { tx = u.hx; ty = u.hy; }
       let wsea = false;
-      if (ROUTEMOVE.on && T.ground) {
-        const key = u.ord.k + u.ord.tid; if (u.pk !== key) { u.pk = key; u.path = (groundPath(G, u, u.ord.tid) || []).slice(); }
-        if (u.path && u.path.length > 1) { const wp = u.path[0]; tx = wp.x; ty = wp.y; wsea = wp.sea; const dd = Math.hypot(tx - u.x, ty - u.y); const sp0 = T.spd * (wsea ? ROUTEMOVE.seaSlow : 1) * (1 + G.cs[u.o].tech[0] * 0.04) * (u.hp < 40 ? 0.6 : 1); if (dd <= sp0) { u.x = tx; u.y = ty; u.cur = wp.t; u.path.shift(); } else { u.x += (tx - u.x) / dd * sp0; u.y += (ty - u.y) / dd * sp0; } u.arrived = false; continue; }
+      if (ROUTEMOVE.on && ROUTEMOVE.gnd && T.ground) {
+        const key = u.ord.k + u.ord.tid; if (u.pk !== key) { const gp = groundPath(G, u, u.ord.tid); if (gp === null && u.ord.k === 'attack' && ROUTEMOVE.strict) { G._cx = (G._cx || 0) + 1; if (u.o === G.player) G._cp = (G._cp || 0) + 1; u.ord = null; u.arrived = false; u.pk = null; u.path = null; continue; } u.pk = key; u.path = (gp || []).slice(); }
+        if (u.path && u.path.length > 1) { const wp = u.path[0]; tx = wp.x; ty = wp.y; wsea = wp.sea; const dd = Math.hypot(tx - u.x, ty - u.y); const sp0 = T.spd * ROUTEMOVE.spd * (wsea ? ROUTEMOVE.seaSlow : 1) * (1 + G.cs[u.o].tech[0] * 0.04) * (u.hp < 40 ? 0.6 : 1); if (dd <= sp0) { u.x = tx; u.y = ty; u.cur = wp.t; u.path.shift(); } else { u.x += (tx - u.x) / dd * sp0; u.y += (ty - u.y) / dd * sp0; } u.arrived = false; continue; }
       } else if (u.path) { u.path = null; u.pk = null; }
       if (u.ord.k === 'attack' && !T.ground) { // 원거리 부대는 사거리 내에 머물며 지원
-        const d = Math.hypot(tx - u.x, ty - u.y); if (d <= T.range * 0.7) { u.arrived = true; continue; }
+        const d = Math.hypot(tx - u.x, ty - u.y); if (d <= T.range * (ROUTEMOVE.on && ROUTEMOVE.rng ? 1 : 0.7)) { u.arrived = true; continue; }
       }
-      const d = Math.hypot(tx - u.x, ty - u.y); const sp = T.spd * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.04) * (u.hp < 40 ? 0.6 : 1);
+      const d = Math.hypot(tx - u.x, ty - u.y); const sp = T.spd * (ROUTEMOVE.on && ROUTEMOVE.gnd && T.ground ? ROUTEMOVE.spd : 1) * (1 + G.cs[u.o].tech[T.sea ? 1 : T.range && !T.sea ? 2 : 0] * 0.04) * (u.hp < 40 ? 0.6 : 1);
       if (d <= sp) { u.x = tx; u.y = ty; u.arrived = true; u.cur = u.ord.tid; if (u.ord.k === 'move') { u.at = u.ord.tid; u.hx = u.x; u.hy = u.y; u.ord = null; u.path = null; u.pk = null; } } else { u.x += (tx - u.x) / d * sp; u.y += (ty - u.y) / d * sp; u.arrived = false; }
     } else { // 대기 중: 원위치 회복
       if (u.pk) { u.pk = null; u.path = null; }
