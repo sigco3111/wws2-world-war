@@ -238,7 +238,7 @@ function setupModal(spectate) {
   modal(`<div class="ph"><span class="ser">${spectate ? '관전 설정' : esc(c.ko) + ' · 게임 설정'}</span><button data-a="close">닫기</button></div><div class="mbody">
   <div class="lbl">시나리오</div><div class="seg" id="s-sc">${Object.values(SCEN).map(s => `<button data-a="scen" data-v="${s.id}" class="${S.scen === s.id ? 'on' : ''}">${s.ko}</button>`).join('')}</div><p class="dim sm">${esc(sc.desc)}</p>
   ${spectate ? '' : `<div class="lbl">난이도</div><div class="seg">${DIFF.map((d, i) => `<button data-a="diff" data-v="${i}" class="${S.diff === i ? 'on' : ''}">${d}</button>`).join('')}</div>
-  ${S.diff === 0 ? `<p class="dim sm"><b class="br">입문 추천</b> 처음 몇 년은 선전포고를 미루세요. 예산에서 군비를 올리고 국고를 부대 모집에 쓰면 순위가 오릅니다. 안정도가 45 아래면 복지를 올리세요. 도전 모드 목표는 세계 영토 50%입니다.</p>` : ''}<div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (영토 25% 또는 순위 목표)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (세계 영토 50% 이상)</button><button data-a="mode" data-v="long" class="${S.mode === 'long' ? 'on' : ''}">장기 (경제 1위, 최대 80년)</button></div>`}
+  ${S.diff === 0 ? `<p class="dim sm"><b class="br">입문 추천</b> 처음 몇 년은 선전포고를 미루세요. 예산에서 군비를 올리고 국고를 부대 모집에 쓰면 순위가 오릅니다. 안정도가 45 아래면 복지를 올리세요. 도전 모드 목표는 세계 영토 50%입니다.</p>` : ''}<div class="lbl">모드</div><div class="seg"><button data-a="mode" data-v="normal" class="${S.mode === 'normal' ? 'on' : ''}">일반 (80년, 영토 25% 또는 순위 목표)</button><button data-a="mode" data-v="challenge" class="${S.mode === 'challenge' ? 'on' : ''}">도전 (세계 영토 50% 이상)</button><button data-a="mode" data-v="long" class="${S.mode === 'long' ? 'on' : ''}">장기 (경제 1위, 최대 80년)</button><button data-a="mode" data-v="endless" class="${S.mode === 'endless' ? 'on' : ''}">종료 없이 계속 (모든 나라 점령)</button></div>`}
   <div class="lbl">시드 <span class="dim">같은 시드는 같은 전개로 시작합니다</span></div><div class="seedrow"><input id="seed" type="search" value="${esc(S.seed)}" maxlength="24"><button data-a="reseed">새 시드</button></div>
   <div class="btns2"><button class="pri" data-a="${spectate ? 'startwatch' : 'start'}">${spectate ? '관전 시작' : '시작'}</button><button data-a="copylink">시드 링크 복사</button></div></div>`);
   $('#seed').addEventListener('input', e => { S.seed = e.target.value.trim() || S.seed; });
@@ -267,13 +267,13 @@ function copyLink() {
   (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast('시드 링크를 복사했습니다.', 'ok'), () => { modal(`<div class="ph"><span class="ser">시드 링크</span><button data-a="close">닫기</button></div><div class="mbody"><input type="search" value="${esc(url)}" style="user-select:text"></div>`); });
 }
 function readHash() {
-  if (!location.hash) return; try { const p = new URLSearchParams(location.hash.slice(1)); const i = BY_I2[p.get('c')]; if (i != null) S.sel = i; if (SCEN[p.get('s')]) S.scen = p.get('s'); if (p.get('d') != null) S.diff = Math.max(0, Math.min(3, +p.get('d') || 0)); if (p.get('m')) S.mode = ['challenge', 'long'].includes(p.get('m')) ? p.get('m') : 'normal'; if (p.get('seed')) S.seed = p.get('seed'); } catch (e) { }
+  if (!location.hash) return; try { const p = new URLSearchParams(location.hash.slice(1)); const i = BY_I2[p.get('c')]; if (i != null) S.sel = i; if (SCEN[p.get('s')]) S.scen = p.get('s'); if (p.get('d') != null) S.diff = Math.max(0, Math.min(3, +p.get('d') || 0)); if (p.get('m')) S.mode = ['challenge', 'long', 'endless'].includes(p.get('m')) ? p.get('m') : 'normal'; if (p.get('seed')) S.seed = p.get('seed'); } catch (e) { }
 }
 
 // ---------- 게임 시작·종료 ----------
 function startGame(spectate) {
   closeModal(); if (!S.seed) S.seed = seedNew();
-  const opt = { scenario: S.scen, seed: S.seed, diff: S.diff, player: spectate ? null : S.sel, goal: S.mode === 'challenge' ? 'conquest' : 'hegemony', challenge: S.mode === 'challenge', long: S.mode === 'long' };
+  const opt = { scenario: S.scen, seed: S.seed, diff: S.diff, player: spectate ? null : S.sel, goal: S.mode === 'challenge' ? 'conquest' : 'hegemony', challenge: S.mode === 'challenge', long: S.mode === 'long', endless: S.mode === 'endless' };
   S.G = Sim.newGame(opt); if (spectate) S.G.deleg = 'full'; else S.G.deleg = false; afterLoad(spectate);
 }
 function afterLoad(spectate) {
