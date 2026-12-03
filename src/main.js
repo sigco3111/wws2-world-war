@@ -133,8 +133,8 @@ function drawUnits() {
   const g = G(), p = mine(), k = cam.k, zoomed = k > fitK * 5, sz = S.mobile ? 26 : 22;
   // 공격 명령선
   ctx.save(); ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (cw / 2 - cam.x * k), dpr * (ch / 2 - cam.y * k)); ctx.lineWidth = 1 / k; ctx.setLineDash([3 / k, 4 / k]);
-  for (const u of g.U) { if (!u.ord || u.ord.k !== 'attack') continue; const st = statusOf(u.o); if (st !== 'own' && st !== 'hostile' && S.unit !== u.id) continue; const [x, y] = unitPos(u); ctx.strokeStyle = st === 'own' ? 'rgba(127,176,208,.55)' : 'rgba(217,138,124,.55)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(DATA[u.ord.tid].ax, DATA[u.ord.tid].ay); ctx.stroke(); }
-  const su = S.unit && g.U.find(u => u.id === S.unit); if (su && su.ord && su.ord.k === 'move') { const [x, y] = unitPos(su); ctx.strokeStyle = 'rgba(184,150,79,.6)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(DATA[su.ord.tid].ax, DATA[su.ord.tid].ay); ctx.stroke(); }
+  for (const u of g.U) { if (!u.ord || u.ord.k !== 'attack') continue; const st = statusOf(u.o); if (st !== 'own' && st !== 'hostile' && S.unit !== u.id) continue; const [x, y] = unitPos(u); ctx.strokeStyle = st === 'own' ? 'rgba(127,176,208,.55)' : 'rgba(217,138,124,.55)'; ctx.beginPath(); ctx.moveTo(x, y); for (const w of (u.path || [])) ctx.lineTo(w.x, w.y); ctx.lineTo(DATA[u.ord.tid].ax, DATA[u.ord.tid].ay); ctx.stroke(); }
+  const su = S.unit && g.U.find(u => u.id === S.unit); if (su && su.ord && su.ord.k === 'move') { const [x, y] = unitPos(su); ctx.strokeStyle = 'rgba(184,150,79,.6)'; ctx.beginPath(); ctx.moveTo(x, y); for (const w of (su.path || [])) ctx.lineTo(w.x, w.y); ctx.lineTo(DATA[su.ord.tid].ax, DATA[su.ord.tid].ay); ctx.stroke(); }
   ctx.restore();
   const vis = []; for (const u of g.U) {
     const st = statusOf(u.o); const show = zoomed || S.unit === u.id || st === 'own' || (st === 'hostile' && u.ord) || (u.ord && u.ord.k === 'attack' && (statusOf(g.terr[u.ord.tid]) === 'own')); if (!show) continue;
