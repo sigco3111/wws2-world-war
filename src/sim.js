@@ -142,6 +142,27 @@ export function routeText(G, me, o) {
   why += ' 함대·항공·미사일은 사거리 안이면 직접 공격 가능.';
   return { direct: false, line, why, hops: p.length };
 }
+export const RES = { on: true, oilK: 0.0009, foodK: 0.0007, base: 0.35 }; // 자원·무역: 석유/식량 수급 (on:false로 끄기)
+const OIL = 'SA RU IR IQ KW AE QA NG AO VE LY DZ KZ NO CA US BR MX OM GA CG GQ SS SD TM AZ ID MY CO EC'.split(' ');
+const FOOD = 'US BR AR UA RU FR IN AU CA TH VN ID CN DE PL UY PY KZ TR ES MX NZ DK NL UG KE TZ ZM'.split(' ');
+export const resProd = (i, r) => (r === 'oil' ? OIL : FOOD).includes(DATA[i].i2);
+export function resSupply(G, i, r) { // 0~1: 내 수요 대비 확보율
+  if (resProd(i, r)) return 1; const cs = G.cs[i]; let s = RES.base;
+  const sanBy = []; for (const x of G.sanc) if (x[1] === i) sanBy.push(x[0]);
+  let prodSan = 0; for (const x of sanBy) if (resProd(x, r)) prodSan++;
+  if (sanBy.length >= 3 || prodSan >= 2) s = 0.15;
+  for (const t of cs.trade) if (G.cs[t].alive && resProd(t, r) && !atWar(G, i, t) && !sanBy.includes(t)) s += 0.3;
+  for (const a of cs.al) if (G.cs[a].alive && resProd(a, r) && !atWar(G, i, a)) s += 0.15;
+  for (let t = 0; t < N; t++) if (G.terr[t] === i && false) s += 0;
+  return Math.min(1, s);
+}
+export function resEffect(G, i, cs) {
+  if (!RES.on) return; const so = resSupply(G, i, 'oil'), sf = resSupply(G, i, 'food');
+  cs.gdp *= 1 - RES.oilK * (1 - so) * (atWar(G, i, i) ? 1 : 1); cs.stab -= 0.12 * (1 - sf); cs.pop *= 1 - 0.0004 * (1 - sf);
+  let ex = 0; for (const t of cs.trade) if (G.cs[t].alive && !atWar(G, i, t)) { if (resProd(i, 'oil') && !resProd(t, 'oil')) ex++; if (resProd(i, 'food') && !resProd(t, 'food')) ex++; }
+  if (ex) cs.gdp *= 1 + 0.0004 * Math.min(4, ex);
+  cs.so = so; cs.sf = sf;
+}
 export function canReach(G, u, tid) {
   const T = TYPES[u.t]; const ux = u.x, uy = u.y; const ta = DATA[tid];
   const d = Math.hypot(ta.ax - ux, ta.ay - uy);
@@ -576,7 +597,7 @@ function monthly(G) {
     const cs = G.cs[i]; if (!cs.alive) continue; const isP = i === G.player;
     const eco = 1 + cs.tech[3] * 0.012; const econ = econStep(G, i, cs, isP); cs.ind = Math.min(0.8, (cs.ind || 0) + Math.max(0, cs.inv - 0.1) * 0.01); if (EVO.on) evoStep(G, i, cs, isP); // 군수산업: 평균(10%) 초과 투자분이 전투 효율로 쌓임
     const growth = (0.0016 + (cs.stab - 50) / 50 * 0.0008) * eco * econ.mul + econ.add - (G.W.some(w => w.A.includes(i) || w.D.includes(i)) ? 0.0012 : 0);
-    cs.gdp *= 1 + growth; cs.pop *= 1 + 0.0006; let trade = 0; for (const t of cs.trade) if (G.cs[t].alive) trade += 0.0005; cs.gdp *= 1 + trade;
+    cs.gdp *= 1 + growth; cs.pop *= 1 + 0.0006; resEffect(G, i, cs); let trade = 0; for (const t of cs.trade) if (G.cs[t].alive) trade += 0.0005; cs.gdp *= 1 + trade;
     { let sh = 0; for (const s of G.sanc) if (s[1] === i && G.cs[s[0]].alive) sh += G.cs[s[0]].gdp; if (sh > 0) cs.gdp *= 1 - Math.min(0.005, 0.004 * Math.sqrt(sh / Math.max(1, cs.gdp))); } // 제재 연합: 제재국 GDP 합이 클수록 효과 (단독 약소국은 거의 무력)
     const R = cs.gdp / 12 * cs.tax * (isP ? [2.5, 1.12, 0.95, 0.82][G.diff] || 1 : 1);
     const b = cs.bud; const milF = R * b.mil, rdF = R * b.rd, soc = R * b.soc;
